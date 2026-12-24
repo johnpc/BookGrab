@@ -81,3 +81,44 @@ test.describe("settings", () => {
     await expect(page.getByTestId("error-action")).toHaveText("Try again");
   });
 });
+
+test.describe("error reporting", () => {
+  // Cloudflare answers for the origin with a plain-text page when the origin
+  // itself returns 502. The UI must explain that, not throw a JSON parse error
+  // ("The string did not match the expected pattern" in Safari).
+  test("a non-JSON proxy error page is explained instead of a JSON parse error", async ({ page }) => {
+    await page.route("**/api/search?*", (route) =>
+      route.fulfill({ status: 502, contentType: "text/plain", body: "error code: 502" }),
+    );
+    await page.goto("/");
+    await search(page, "dune");
+    await waitForSearch(page, "error");
+    const banner = page.getByTestId("error-banner");
+    await expect(banner).toContainText("Unexpected HTTP 502 response from the proxy in front of BookGrab");
+    await expect(banner).toContainText("error code: 502");
+    await expect(banner).toContainText("did not reach BookGrab");
+    await expect(banner).not.toContainText("expected pattern");
+    await expect(page.getByTestId("error-action")).toHaveText("Try again");
+  });
+
+  test("the server's own reason and hint for a dead MAM session are shown", async ({ page }) => {
+    await page.route("**/api/search?*", (route) =>
+      route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        body: JSON.stringify({
+          error: "MyAnonyMouse rejected the server's session token: Invalid session - IP mismatch.",
+          code: "MAM_AUTH",
+          hint: "The session is locked to a different IP, so the server's address has changed. MAM saw this request come from 198.51.100.7.",
+        }),
+      }),
+    );
+    await page.goto("/");
+    await search(page, "dune");
+    await waitForSearch(page, "error");
+    const banner = page.getByTestId("error-banner");
+    await expect(banner).toContainText("Invalid session - IP mismatch");
+    await expect(banner).toContainText("198.51.100.7");
+    await expect(page.getByTestId("error-action")).toHaveText("Open settings");
+  });
+});

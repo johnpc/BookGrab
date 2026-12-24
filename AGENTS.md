@@ -78,7 +78,17 @@ Every `/api/*` error body is `{ error, code, hint? }` with `code` one of
 `BAD_REQUEST | MAM_NOT_CONFIGURED | MAM_AUTH | MAM_UPSTREAM |
 TRANSMISSION_UPSTREAM | INTERNAL` (`src/types/index.ts`). Throw `AppError`
 from `src/lib/api-error.ts`; routes convert it with `errorResponse`. The UI
-keys its recovery actions off `code` (e.g. `MAM_AUTH` → "Open settings").
+keys its recovery actions off `code` (e.g. `MAM_AUTH` → "Open settings") and
+shows the server `hint` verbatim when there is one, so make hints actionable
+("create a new ASN-locked session on MAM", not "check the logs").
+
+Upstream failures are HTTP **503, never 502/504**: Cloudflare fronts the
+production deployment and replaces an origin 502/504 with its own plain-text
+`error code: 502` page, which hid the JSON body and surfaced in Safari as
+"The string did not match the expected pattern". On the client, always read
+responses with `readApiResponse` (`src/lib/read-api-response.ts`), never
+`response.json()`: a non-JSON body becomes an `ApiError` with the client-only
+code `UNREACHABLE`.
 
 ### Environment
 

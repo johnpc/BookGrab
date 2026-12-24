@@ -20,17 +20,24 @@ export class AppError extends Error {
   }
 }
 
+/**
+ * Upstream failures are 503, never 502/504: Cloudflare (which fronts the
+ * production deployment) replaces an origin 502/504 with its own plain-text
+ * "error code: 502" page, so the JSON error body never reached the browser
+ * and the UI showed a JSON parse error instead of the real reason.
+ */
 function defaultStatus(code: ApiErrorCode): number {
   switch (code) {
     case "BAD_REQUEST":
       return 400;
     case "MAM_NOT_CONFIGURED":
-      return 503;
     case "MAM_AUTH":
-      return 502;
     case "MAM_UPSTREAM":
     case "TRANSMISSION_UPSTREAM":
-      return 502;
+      return 503;
+    case "UNREACHABLE":
+      // Client-side only; never produced by a route.
+      return 503;
     case "INTERNAL":
       return 500;
   }
