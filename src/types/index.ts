@@ -40,7 +40,9 @@ export type ApiErrorCode =
   | "MAM_AUTH"
   | "MAM_UPSTREAM"
   | "TRANSMISSION_UPSTREAM"
-  | "INTERNAL";
+  | "INTERNAL"
+  /** Synthesised by the browser when the response was not BookGrab JSON (proxy/tunnel error page). */
+  | "UNREACHABLE";
 
 export interface ApiError {
   error: string;

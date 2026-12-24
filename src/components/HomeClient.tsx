@@ -199,9 +199,10 @@ export default function HomeClient({ mamBaseUrl }: { mamBaseUrl: string }) {
                   title={errorState.books.length ? "Some results could not be loaded" : "Search failed"}
                   message={errorState.message}
                   hint={
-                    errorState.code === "MAM_AUTH" || errorState.code === "MAM_NOT_CONFIGURED"
+                    errorState.hint ??
+                    (errorState.code === "MAM_AUTH" || errorState.code === "MAM_NOT_CONFIGURED"
                       ? "Check the MAM session token in Settings."
-                      : undefined
+                      : undefined)
                   }
                   action={
                     errorState.code === "MAM_AUTH" || errorState.code === "MAM_NOT_CONFIGURED"

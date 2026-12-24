@@ -6,6 +6,7 @@ import { STORAGE_KEYS, useIsClient, useStoredString, writeString } from "@/lib/s
 import { applyTheme, isThemePreference, type ThemePreference } from "@/lib/theme";
 import { isLanguageFilter, type LanguageFilter } from "@/state/search";
 import type { KeepaliveResponse } from "@/types";
+import { readApiResponse } from "@/lib/read-api-response";
 
 interface SettingsContextType {
   /** User-supplied MAM token; empty string means "use the server's". */
@@ -50,7 +51,10 @@ export const SettingsProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         method: "POST",
         headers: { "x-mam-token": mamToken },
       });
-      const data = (await response.json()) as Partial<KeepaliveResponse> & { error?: string };
+      const data = (await readApiResponse<KeepaliveResponse>(response)) as Partial<KeepaliveResponse> & {
+        error?: string;
+        hint?: string;
+      };
       const at = new Date().toISOString();
       if (response.ok && data.success) {
         dispatchSession({ type: "CHECK_SUCCEEDED", at, message: data.message ?? "OK" });

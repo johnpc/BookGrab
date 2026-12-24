@@ -9,6 +9,7 @@ import {
 } from "@/state/grab";
 import { isStringRecord, readJson, STORAGE_KEYS, writeJson } from "@/lib/storage";
 import type { ApiError, Book, GrabResponse } from "@/types";
+import { isApiError, readApiResponse } from "@/lib/read-api-response";
 
 /** Keep the persisted "already grabbed" list bounded. */
 const MAX_PERSISTED = 500;
@@ -50,9 +51,9 @@ export function useGrabs(): GrabsController {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ torrentUrl: book.torrentLink, category: book.category }),
       });
-      const data = (await response.json()) as GrabResponse | ApiError;
-      if (!response.ok || !("success" in data)) {
-        const err = data as Partial<ApiError>;
+      const data = await readApiResponse<GrabResponse>(response);
+      if (!response.ok || isApiError(data) || !("success" in data)) {
+        const err: Partial<ApiError> = isApiError(data) ? data : {};
         dispatch({
           type: "GRAB_FAILED",
           bookId: book.id,

@@ -9,6 +9,7 @@ import {
   type SortKey,
 } from "@/state/search";
 import type { ApiError, SearchResponse } from "@/types";
+import { isApiError, readApiResponse } from "@/lib/read-api-response";
 
 /**
  * Hard cap on results fetched for one query. MAM pages are 20 rows, so this is
@@ -75,14 +76,15 @@ export function useBookSearch(mamToken: string): BookSearchController {
               headers,
               signal: controller.signal,
             });
-            const data = (await response.json()) as SearchResponse | ApiError;
-            if (!response.ok || "error" in data) {
-              const err = data as Partial<ApiError>;
+            const data = await readApiResponse<SearchResponse>(response);
+            if (!response.ok || isApiError(data)) {
+              const err: Partial<ApiError> = isApiError(data) ? data : {};
               dispatch({
                 type: "SEARCH_FAILED",
                 requestId,
                 message: err.error ?? `Search failed (HTTP ${response.status})`,
                 code: err.code,
+                hint: err.hint,
               });
               return;
             }

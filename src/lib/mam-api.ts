@@ -1,5 +1,5 @@
 import { getMamBaseUrl, getServerEnvVariables } from "./env";
-import { refreshMamSession } from "./mam-session";
+import { refreshMamSession, type KeepaliveResult } from "./mam-session";
 import { getMamToken } from "./mam-token";
 import { AppError } from "./api-error";
 import type { Book, BookCategory, SearchResponse } from "@/types";
@@ -219,22 +219,31 @@ export async function searchBooks(options: SearchOptions): Promise<SearchRespons
   // A 403 usually means the session drifted off our current IP. Re-bind it
   // and retry once so a rotated token heals without any manual step. Skipped
   // when the caller supplied its own token, since we must not overwrite it.
+  let refreshFailure: KeepaliveResult | undefined;
   if (response.status === 403 && !mamToken) {
     console.warn("MAM returned 403 - refreshing session and retrying");
     const refresh = await refreshMamSession();
     const refreshedToken = refresh.success ? getMamToken() : undefined;
     if (refreshedToken) {
       response = await fetchWithToken(refreshedToken);
-    } else if (refresh.hint) {
-      console.error(`MAM session refresh failed: ${refresh.hint}`);
+    } else {
+      refreshFailure = refresh;
+      console.error(`MAM session refresh failed: ${refresh.message}${refresh.hint ? ` (${refresh.hint})` : ""}`);
     }
   }
 
   if (response.status === 403 || response.status === 401) {
-    throw new AppError("MAM_AUTH", "MyAnonyMouse rejected the session token.", {
+    // Say why, not just that. "Invalid session - IP mismatch" is the
+    // difference between pasting a new token and chasing a phantom outage.
+    const reason = refreshFailure?.message.trim();
+    const message = reason
+      ? `MyAnonyMouse rejected the server's session token: ${reason}.`
+      : "MyAnonyMouse rejected the session token.";
+    throw new AppError("MAM_AUTH", message, {
       hint: mamToken
-        ? "Check the token in Settings. It must be a dynamic-seedbox session created on MAM."
-        : "The server's MAM session is invalid or bound to another IP. Check the server logs.",
+        ? "Check the MAM session token in Settings. It must be a dynamic-seedbox session created on MAM."
+        : (refreshFailure?.hint ??
+          "The server's MAM session is invalid or bound to another IP. Create a new session on MAM and update the server token."),
     });
   }
 

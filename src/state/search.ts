@@ -68,6 +68,8 @@ export type SearchState =
       requestId: number;
       message: string;
       code?: string;
+      /** Server-supplied recovery hint, when there is one. */
+      hint?: string;
       /** Pages that arrived before the failure. */
       books: Book[];
       total: number;
@@ -88,6 +90,7 @@ export type SearchEvent =
       requestId: number;
       message: string;
       code?: string;
+      hint?: string;
     }
   | { type: "RESET" };
 
@@ -173,6 +176,7 @@ export function searchReducer(
         requestId: state.requestId,
         message: event.message,
         code: event.code,
+        hint: event.hint,
         books,
         total,
       };

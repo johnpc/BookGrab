@@ -6,6 +6,8 @@ export interface KeepaliveResult {
   message: string;
   rotated: boolean;
   hint?: string;
+  /** Public IP MAM saw the request come from, when it reports one. */
+  ip?: string;
 }
 
 export interface KeepaliveRecord {
@@ -17,7 +19,33 @@ export interface KeepaliveRecord {
 interface SeedboxResponse {
   Success?: boolean;
   msg?: string;
+  ip?: string;
+  ASN?: number;
 }
+
+/**
+ * Turn MAM's terse failure into something a user can act on. MAM's messages
+ * are not documented; these are the ones seen in production.
+ */
+export const explainSeedboxFailure = (
+  text: string,
+  ip?: string,
+): string | undefined => {
+  const seenFrom = ip ? ` MAM saw this request come from ${ip}.` : "";
+  if (/incorrect session type/i.test(text)) {
+    return "Session is not a dynamic seedbox type. Recreate it in MAM security preferences with 'allow session to set dynamic seedbox IP' enabled.";
+  }
+  if (/ip mismatch/i.test(text)) {
+    return `The session is locked to a different IP, so the server's address has changed.${seenFrom} Create a new ASN-locked session on MAM (Preferences → Security, 'allow dynamic seedbox' = Yes) and update the server token.`;
+  }
+  if (/asn mismatch/i.test(text)) {
+    return `The session is locked to a different provider (ASN).${seenFrom} Add this ASN to the session on MAM ('manage session') or create a new one.`;
+  }
+  if (/invalid session/i.test(text)) {
+    return `MAM no longer recognises this session; it was probably deleted or expired.${seenFrom} Create a new session on MAM and update the token.`;
+  }
+  return undefined;
+};
 
 /** Last server-side keepalive outcome, exposed via /api/status. */
 let lastKeepalive: KeepaliveRecord | null = null;
@@ -85,14 +113,13 @@ export const refreshMamSession = async (
   };
 
   if (!success) {
-    const wrongType = /incorrect session type/i.test(text);
+    const ip = typeof parsed.ip === "string" ? parsed.ip : undefined;
     return record({
       success: false,
       message,
       rotated: false,
-      hint: wrongType
-        ? "Session is not a dynamic seedbox type. Recreate it in MAM security preferences with 'allow session to set dynamic seedbox IP' enabled."
-        : undefined,
+      hint: explainSeedboxFailure(text, ip),
+      ...(ip ? { ip } : {}),
     });
   }
 
