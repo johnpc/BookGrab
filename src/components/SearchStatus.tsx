@@ -40,7 +40,7 @@ export default function SearchStatus({
 
   switch (state.status) {
     case "searching":
-      headline = `Searching MyAnonyMouse for “${state.query}”…`;
+      headline = `Searching for “${state.query}”…`;
       break;
     case "streaming":
       headline = `Loading results for “${state.query}”`;

@@ -14,6 +14,7 @@ export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
 
   await startCopyPoller();
+  await startDownloadPoller();
 
   if (process.env.MAM_KEEPALIVE_DISABLED === "true") return;
 
@@ -39,6 +40,25 @@ export async function register() {
   // Delay the first run so it cannot slow container startup.
   setTimeout(runRefresh, STARTUP_DELAY_MS).unref?.();
   setInterval(runRefresh, REFRESH_INTERVAL_MS).unref?.();
+}
+
+/** Finishes SABnzbd downloads (m4b assembly / move) when SABnzbd is configured. */
+async function startDownloadPoller() {
+  const { isPostDownloadEnabled, processDownloadQueue, canFinalizeM4b } = await import("./lib/post-download");
+  if (!isPostDownloadEnabled()) return;
+  if (!(await canFinalizeM4b())) {
+    console.warn("Downloads: ffmpeg not found or FINALIZE_M4B=false; Usenet audiobooks will be moved as-is, not assembled into m4b");
+  }
+
+  const interval = Number(process.env.DOWNLOAD_POLL_INTERVAL_MS) || Number(process.env.COPY_POLL_INTERVAL_MS) || COPY_POLL_INTERVAL_MS;
+  const tick = async () => {
+    try {
+      await processDownloadQueue();
+    } catch (error) {
+      console.error("Download poll failed:", error);
+    }
+  };
+  setInterval(tick, interval).unref?.();
 }
 
 /** Copies finished downloads to AUDIOBOOK_COPY_PATH / EBOOK_COPY_PATH when set. */

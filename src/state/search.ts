@@ -1,4 +1,4 @@
-import type { Book } from "@/types";
+import type { ApiErrorCode, BackendStatus, Book, BookSource } from "@/types";
 
 /**
  * Explicit state machine for a search.
@@ -43,6 +43,17 @@ export const isTypeFilter = (v: unknown): v is TypeFilter =>
 export const isLanguageFilter = (v: unknown): v is LanguageFilter =>
   typeof v === "string" && (LANGUAGE_FILTERS as readonly string[]).includes(v);
 
+/**
+ * A backend (MAM or Usenet) that failed while the other answered. The search
+ * still succeeds; the UI shows a warning and the degraded result list.
+ */
+export interface BackendWarning {
+  source: BookSource;
+  message: string;
+  code?: ApiErrorCode;
+  hint?: string;
+}
+
 export type SearchState =
   | { status: "idle" }
   | { status: "searching"; query: string; requestId: number }
@@ -52,6 +63,7 @@ export type SearchState =
       requestId: number;
       books: Book[];
       total: number;
+      warnings: BackendWarning[];
     }
   | {
       status: "ready";
@@ -61,6 +73,7 @@ export type SearchState =
       total: number;
       /** True when the result cap stopped us before fetching every page. */
       truncated: boolean;
+      warnings: BackendWarning[];
     }
   | {
       status: "error";
@@ -73,6 +86,7 @@ export type SearchState =
       /** Pages that arrived before the failure. */
       books: Book[];
       total: number;
+      warnings: BackendWarning[];
     };
 
 export type SearchEvent =
@@ -83,6 +97,8 @@ export type SearchEvent =
       books: Book[];
       total: number;
       hasMore: boolean;
+      /** Per-backend outcome for this page; failures become warnings. */
+      backends?: { mam: BackendStatus; usenet: BackendStatus };
     }
   | { type: "SEARCH_COMPLETED"; requestId: number; truncated: boolean }
   | {
@@ -121,6 +137,7 @@ export function searchReducer(
       }
       const previous = state.status === "streaming" ? state.books : [];
       const books = dedupeById([...previous, ...event.books]);
+      const warnings = mergeWarnings(state.status === "streaming" ? state.warnings : [], event.backends);
       if (event.hasMore) {
         return {
           status: "streaming",
@@ -128,6 +145,7 @@ export function searchReducer(
           requestId: state.requestId,
           books,
           total: event.total,
+          warnings,
         };
       }
       return {
@@ -137,6 +155,7 @@ export function searchReducer(
         books,
         total: event.total,
         truncated: false,
+        warnings,
       };
     }
 
@@ -150,6 +169,7 @@ export function searchReducer(
           books: state.books,
           total: state.total,
           truncated: event.truncated,
+          warnings: state.warnings,
         };
       }
       if (state.status === "searching") {
@@ -161,6 +181,7 @@ export function searchReducer(
           books: [],
           total: 0,
           truncated: false,
+          warnings: [],
         };
       }
       return state;
@@ -179,10 +200,41 @@ export function searchReducer(
         hint: event.hint,
         books,
         total,
+        warnings: "warnings" in state ? state.warnings : [],
       };
     }
   }
 }
+
+/** Failed backends from a page become warnings; one per source, latest wins. */
+export function warningsFromBackends(
+  backends: { mam: BackendStatus; usenet: BackendStatus } | undefined,
+): BackendWarning[] {
+  if (!backends) return [];
+  const out: BackendWarning[] = [];
+  for (const source of ["mam", "usenet"] as const) {
+    const status = backends[source];
+    if (status.configured && !status.ok) {
+      out.push({ source, message: status.error ?? "Unavailable", code: status.code, hint: status.hint });
+    }
+  }
+  return out;
+}
+
+function mergeWarnings(
+  previous: BackendWarning[],
+  backends: { mam: BackendStatus; usenet: BackendStatus } | undefined,
+): BackendWarning[] {
+  const fresh = warningsFromBackends(backends);
+  if (fresh.length === 0) return previous;
+  const bySource = new Map(previous.map((w) => [w.source, w]));
+  for (const w of fresh) bySource.set(w.source, w);
+  return [...bySource.values()];
+}
+
+/** Warnings for the current search, regardless of status. */
+export const selectWarnings = (state: SearchState): BackendWarning[] =>
+  "warnings" in state ? state.warnings : [];
 
 function dedupeById(books: Book[]): Book[] {
   const seen = new Set<string>();

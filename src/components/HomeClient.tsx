@@ -9,7 +9,7 @@ import SearchStatus from "./SearchStatus";
 import Pagination from "./Pagination";
 import SettingsModal from "./SettingsModal";
 import { BookList, BookListSkeleton } from "./BookList";
-import { ErrorBanner, NoResultsState, WelcomeState } from "./Banners";
+import { BackendWarningBanner, ErrorBanner, NoResultsState, WelcomeState } from "./Banners";
 import { useSettings } from "@/contexts/SettingsContext";
 import { MAX_RESULTS, useBookSearch } from "@/hooks/useBookSearch";
 import { useGrabs } from "@/hooks/useGrabs";
@@ -20,6 +20,7 @@ import {
   isTypeFilter,
   selectBooks,
   selectIsFetching,
+  selectWarnings,
   type LanguageFilter,
   type SortKey,
   type TypeFilter,
@@ -115,6 +116,7 @@ export default function HomeClient({ mamBaseUrl }: { mamBaseUrl: string }) {
 
   const books = selectBooks(state);
   const isFetching = selectIsFetching(state);
+  const warnings = selectWarnings(state);
 
   const counts = useMemo(
     () => ({
@@ -193,6 +195,15 @@ export default function HomeClient({ mamBaseUrl }: { mamBaseUrl: string }) {
                 pageSize={PAGE_SIZE}
                 maxResults={MAX_RESULTS}
               />
+
+              {warnings.map((warning) => (
+                <BackendWarningBanner
+                  key={warning.source}
+                  warning={warning}
+                  onOpenSettings={() => setIsSettingsOpen(true)}
+                  onRetry={() => search({ query: url.q, sort: url.sort, language })}
+                />
+              ))}
 
               {errorState && (
                 <ErrorBanner

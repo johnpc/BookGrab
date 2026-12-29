@@ -751,6 +751,18 @@ a {
   border-color: transparent;
 }
 
+.badge--mam {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+  border-color: transparent;
+}
+
+.badge--usenet {
+  background: color-mix(in srgb, var(--warning-fg) 14%, transparent);
+  color: var(--warning-fg);
+  border-color: transparent;
+}
+
 .card__size {
   margin-left: auto;
   font-size: 13px;

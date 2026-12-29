@@ -25,6 +25,13 @@ const formatTime = (iso: string): string =>
  * durable lives in SettingsContext. The dialog remounts on every open (see
  * HomeClient), so the draft always starts from the current saved token.
  */
+/** Some way to search and some way to download what that search returns. */
+const isServerReady = (server: StatusResponse): boolean => {
+  const canSearch = server.mamTokenConfigured || server.usenetConfigured;
+  const canDownload = (!server.mamTokenConfigured || server.transmissionConfigured) && (!server.usenetConfigured || server.sabnzbdConfigured);
+  return canSearch && canDownload;
+};
+
 export default function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
   if (!isOpen) return null;
   return <SettingsDialog onClose={onClose} />;
@@ -170,11 +177,8 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
           <div className="panel__row">
             <span className="panel__title">Server</span>
             {server ? (
-              <span
-                className="pill-status"
-                data-status={server.mamTokenConfigured && server.transmissionConfigured ? "ok" : "error"}
-              >
-                {server.mamTokenConfigured && server.transmissionConfigured ? "Ready" : "Needs setup"}
+              <span className="pill-status" data-status={isServerReady(server) ? "ok" : "error"}>
+                {isServerReady(server) ? "Ready" : "Needs setup"}
               </span>
             ) : (
               <span className="pill-status">…</span>
@@ -184,6 +188,19 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
             <>
               <div>MAM session: {server.mamTokenConfigured ? "configured" : "not configured"}</div>
               <div>Transmission: {server.transmissionConfigured ? "configured" : "not configured"}</div>
+              <div data-testid="usenet-status">
+                Usenet: {server.usenetConfigured ? "Prowlarr configured" : "not configured"}
+                {server.usenetConfigured && ` · SABnzbd ${server.sabnzbdConfigured ? "configured" : "not configured"}`}
+                {server.sabnzbdConfigured &&
+                  ` · ${server.finalizeM4b ? "audiobooks assembled into m4b" : "downloads moved as-is (no ffmpeg)"}`}
+              </div>
+              {server.downloads && (server.downloads.pending > 0 || server.downloads.finalized > 0 || server.downloads.failed > 0) && (
+                <div data-testid="downloads-status">
+                  Usenet downloads: {server.downloads.pending} in progress · {server.downloads.finalized} finished ·{" "}
+                  {server.downloads.failed} failed
+                  {server.downloads.lastError && ` · last error: ${server.downloads.lastError}`}
+                </div>
+              )}
               {server.keepalive && (
                 <div>
                   Last MAM keepalive {formatTime(server.keepalive.at)}:{" "}

@@ -41,10 +41,13 @@ const collator = new Intl.Collator(undefined, {
   numeric: true,
 });
 
+/** Seeders exist only on MAM; Usenet releases are always available, so they follow the swarm-ranked list. */
+const sourceRank = (book: Book): number => (book.source === "usenet" ? 1 : 0);
+
 export function compareBooks(a: Book, b: Book, sort: SortKey): number {
   switch (sort) {
     case "seeds":
-      return b.seeders - a.seeders || b.completed - a.completed;
+      return sourceRank(a) - sourceRank(b) || b.seeders - a.seeders || b.completed - a.completed;
     case "date":
       return parseAddedToMillis(b.added) - parseAddedToMillis(a.added);
     case "size":

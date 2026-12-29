@@ -48,6 +48,12 @@ export default function BookCard({ book, grab, onGrab, onRetry, mamBaseUrl }: Bo
   const addedLabel = formatDate(book.added);
   const isAudiobook = book.category === "audiobook";
   const nonEnglish = book.langCode && book.langCode !== "ENG";
+  const isUsenet = book.source === "usenet";
+  // Usenet audiobooks are assembled into one tagged m4b by the server once downloaded.
+  const formatLabel = book.format === "nzb" ? (isAudiobook ? "→ M4B" : "NZB") : book.format.toUpperCase();
+  const clientName = (client?: "transmission" | "sabnzbd") =>
+    client === "sabnzbd" || (!client && isUsenet) ? "SABnzbd" : "Transmission";
+  const detailsUrl = isUsenet ? book.infoUrl : `${mamBaseUrl}/t/${book.id}`;
 
   let buttonLabel: React.ReactNode;
   let disabled = false;
@@ -62,7 +68,7 @@ export default function BookCard({ book, grab, onGrab, onRetry, mamBaseUrl }: Bo
     case "sending":
       buttonLabel = (
         <>
-          <span className="spinner" aria-hidden="true" /> Sending to Transmission…
+          <span className="spinner" aria-hidden="true" /> Sending to {clientName()}…
         </>
       );
       disabled = true;
@@ -70,7 +76,8 @@ export default function BookCard({ book, grab, onGrab, onRetry, mamBaseUrl }: Bo
     case "added":
       buttonLabel = (
         <>
-          <CheckIcon /> Added to Transmission
+          <CheckIcon /> {grab.client === "sabnzbd" || (!grab.client && isUsenet) ? "Sent to" : "Added to"}{" "}
+          {clientName(grab.client)}
         </>
       );
       disabled = true;
@@ -78,7 +85,7 @@ export default function BookCard({ book, grab, onGrab, onRetry, mamBaseUrl }: Bo
     case "duplicate":
       buttonLabel = (
         <>
-          <CheckIcon /> Already in Transmission
+          <CheckIcon /> Already in {clientName(grab.client)}
         </>
       );
       disabled = true;
@@ -94,6 +101,7 @@ export default function BookCard({ book, grab, onGrab, onRetry, mamBaseUrl }: Bo
       data-testid="book-card"
       data-book-id={book.id}
       data-category={book.category}
+      data-source={book.source}
       data-lang={book.langCode ?? ""}
       data-grab-status={grab.status}
       aria-labelledby={`book-title-${book.id}`}
@@ -102,7 +110,10 @@ export default function BookCard({ book, grab, onGrab, onRetry, mamBaseUrl }: Bo
         <span className={`badge badge--${book.category}`}>
           {isAudiobook ? "Audiobook" : "Ebook"}
         </span>
-        <span className="badge">{book.format.toUpperCase()}</span>
+        <span className="badge">{formatLabel}</span>
+        <span className={`badge badge--${book.source}`} data-testid="source-badge" title={isUsenet ? `Usenet via ${book.indexer ?? "Prowlarr"}` : "MyAnonyMouse"}>
+          {isUsenet ? (book.indexer ?? "Usenet") : "MAM"}
+        </span>
         {nonEnglish && (
           <span className="badge" data-testid="lang-badge">
             {LANGUAGE_NAMES[book.langCode!] ?? book.langCode}
@@ -112,14 +123,18 @@ export default function BookCard({ book, grab, onGrab, onRetry, mamBaseUrl }: Bo
       </div>
 
       <h3 className="card__title" id={`book-title-${book.id}`}>
-        <a
-          href={`${mamBaseUrl}/t/${book.id}`}
-          target="_blank"
-          rel="noopener noreferrer"
-          title="Open on MyAnonyMouse"
-        >
-          {book.title}
-        </a>
+        {detailsUrl ? (
+          <a
+            href={detailsUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={isUsenet ? `Open on ${book.indexer ?? "the indexer"}` : "Open on MyAnonyMouse"}
+          >
+            {book.title}
+          </a>
+        ) : (
+          book.title
+        )}
       </h3>
 
       <p className="card__meta">
@@ -130,22 +145,39 @@ export default function BookCard({ book, grab, onGrab, onRetry, mamBaseUrl }: Bo
       )}
       {book.length && <p className="card__meta card__meta--small">Duration {book.length}</p>}
 
-      <div className="stats" aria-label="Swarm statistics">
-        <div className="stat">
-          <span className="stat__value stat__value--seed">{book.seeders.toLocaleString()}</span>
-          <span className="stat__label">Seeders</span>
+      {isUsenet ? (
+        <div className="stats" aria-label="Usenet statistics">
+          <div className="stat">
+            <span className="stat__value stat__value--seed">{book.completed.toLocaleString()}</span>
+            <span className="stat__label">Grabs</span>
+          </div>
+          <div className="stat">
+            <span className="stat__value">{addedLabel ?? "—"}</span>
+            <span className="stat__label">Posted</span>
+          </div>
+          <div className="stat">
+            <span className="stat__value">{book.indexer ?? "Usenet"}</span>
+            <span className="stat__label">Indexer</span>
+          </div>
         </div>
-        <div className="stat">
-          <span className="stat__value stat__value--leech">{book.leechers.toLocaleString()}</span>
-          <span className="stat__label">Leechers</span>
+      ) : (
+        <div className="stats" aria-label="Swarm statistics">
+          <div className="stat">
+            <span className="stat__value stat__value--seed">{book.seeders.toLocaleString()}</span>
+            <span className="stat__label">Seeders</span>
+          </div>
+          <div className="stat">
+            <span className="stat__value stat__value--leech">{book.leechers.toLocaleString()}</span>
+            <span className="stat__label">Leechers</span>
+          </div>
+          <div className="stat">
+            <span className="stat__value">{book.completed.toLocaleString()}</span>
+            <span className="stat__label">Downloads</span>
+          </div>
         </div>
-        <div className="stat">
-          <span className="stat__value">{book.completed.toLocaleString()}</span>
-          <span className="stat__label">Downloads</span>
-        </div>
-      </div>
+      )}
 
-      {(addedLabel || book.tags) && (
+      {(addedLabel || book.tags || book.releaseTitle) && (
         <>
           <button
             type="button"
@@ -166,6 +198,7 @@ export default function BookCard({ book, grab, onGrab, onRetry, mamBaseUrl }: Bo
             <div className="card__details" data-testid="details">
               {addedLabel && <div>Added {addedLabel}</div>}
               {book.tags && <div>Tags: {book.tags}</div>}
+              {book.releaseTitle && <div>Release: {book.releaseTitle}</div>}
               {book.langCode && <div>Language: {LANGUAGE_NAMES[book.langCode] ?? book.langCode}</div>}
             </div>
           )}

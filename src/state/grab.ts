@@ -1,5 +1,6 @@
 /**
- * Explicit state machine for sending one torrent to Transmission.
+ * Explicit state machine for sending one result to its download client
+ * (Transmission for MAM torrents, SABnzbd for Usenet NZBs).
  *
  *   idle ──GRAB_STARTED──▶ sending ──GRAB_SUCCEEDED──▶ added | duplicate
  *                              └──GRAB_FAILED──▶ error ──GRAB_RESET──▶ idle
@@ -9,16 +10,18 @@
  * persisted so a later visit still shows the book as already grabbed.
  */
 
+export type GrabClient = "transmission" | "sabnzbd";
+
 export type GrabState =
   | { status: "idle" }
   | { status: "sending" }
-  | { status: "added"; at: string }
-  | { status: "duplicate"; at: string }
+  | { status: "added"; at: string; client?: GrabClient }
+  | { status: "duplicate"; at: string; client?: GrabClient }
   | { status: "error"; message: string };
 
 export type GrabEvent =
   | { type: "GRAB_STARTED"; bookId: string }
-  | { type: "GRAB_SUCCEEDED"; bookId: string; duplicate: boolean; at: string }
+  | { type: "GRAB_SUCCEEDED"; bookId: string; duplicate: boolean; at: string; client?: GrabClient }
   | { type: "GRAB_FAILED"; bookId: string; message: string }
   | { type: "GRAB_RESET"; bookId: string }
   | { type: "GRABS_HYDRATED"; added: Record<string, string> };
@@ -37,8 +40,8 @@ export function grabReducer(map: GrabMap, event: GrabEvent): GrabMap {
       return {
         ...map,
         [event.bookId]: event.duplicate
-          ? { status: "duplicate", at: event.at }
-          : { status: "added", at: event.at },
+          ? { status: "duplicate", at: event.at, client: event.client }
+          : { status: "added", at: event.at, client: event.client },
       };
     case "GRAB_FAILED":
       return { ...map, [event.bookId]: { status: "error", message: event.message } };

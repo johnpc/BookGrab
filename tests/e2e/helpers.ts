@@ -2,6 +2,7 @@ import { expect, type Page, type APIRequestContext } from "@playwright/test";
 import { MOCK_ORIGIN } from "../mock/env.mjs";
 
 export const mock = {
+  origin: MOCK_ORIGIN,
   reset: (request: APIRequestContext) => request.post(`${MOCK_ORIGIN}/__mock/reset`),
   release: (request: APIRequestContext) => request.post(`${MOCK_ORIGIN}/__mock/release`),
   complete: (request: APIRequestContext) => request.post(`${MOCK_ORIGIN}/__mock/complete`),
