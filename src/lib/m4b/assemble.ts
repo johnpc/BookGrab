@@ -26,8 +26,9 @@ export async function hasFfmpeg(): Promise<boolean> {
   }
 }
 
-/** Every regular file under `dir`, recursively, as absolute paths. */
+/** Every regular file under `dir` (or `dir` itself when it is a file), recursively, as absolute paths. */
 export async function listFiles(dir: string): Promise<string[]> {
+  if ((await stat(dir)).isFile()) return [dir];
   const out: string[] = [];
   const walk = async (d: string) => {
     for (const entry of await readdir(d, { withFileTypes: true })) {
