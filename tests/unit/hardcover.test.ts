@@ -83,6 +83,23 @@ describe("toMetadata", () => {
       sourceUrl: "https://hardcover.app/books/project-hail-mary",
     });
   });
+  it("takes narrators from the edition the release names, not every edition", () => {
+    const book = {
+      id: 1,
+      title: "The Great Gatsby",
+      contributions: [{ author: { name: "F. Scott Fitzgerald" }, contribution: "Author" }],
+      editions: [
+        { users_count: 900, contributions: [{ author: { name: "Jake Gyllenhaal" }, contribution: "Narrator" }] },
+        { users_count: 200, contributions: [{ author: { name: "Tim Robbins" }, contribution: "Narrator" }] },
+        { users_count: 100, contributions: [{ author: { name: "Anthony Heald" }, contribution: "Narrator" }] },
+      ],
+    };
+    expect(toMetadata(book, "F Scott Fitzgerald - The Great Gatsby 2026 Tim Robbins MP3 64k").narrators).toEqual(["Tim Robbins"]);
+    // Nothing named: the most popular edition.
+    expect(toMetadata(book, "F Scott Fitzgerald - The Great Gatsby").narrators).toEqual(["Jake Gyllenhaal"]);
+    expect(toMetadata(book).narrators).toEqual(["Jake Gyllenhaal"]);
+  });
+
   it("treats a missing contribution role as Author", () => {
     const meta = toMetadata({ id: 1, title: "X", contributions: [{ author: { name: "Anon" }, contribution: null }] });
     expect(meta.authors).toEqual(["Anon"]);
