@@ -44,3 +44,12 @@ describe("grabReducer", () => {
     expect(selectPersistedGrabs(m)).toEqual({ a: "1", b: "2" });
   });
 });
+
+describe("download client", () => {
+  it("remembers which client took the grab", () => {
+    const map = grabReducer(initialGrabMap, { type: "GRAB_SUCCEEDED", bookId: "n1", duplicate: false, at: "2026-01-01T00:00:00Z", client: "sabnzbd" });
+    expect(map.n1).toEqual({ status: "added", at: "2026-01-01T00:00:00Z", client: "sabnzbd" });
+    const dup = grabReducer(map, { type: "GRAB_SUCCEEDED", bookId: "n2", duplicate: true, at: "2026-01-01T00:00:00Z", client: "transmission" });
+    expect(dup.n2).toEqual({ status: "duplicate", at: "2026-01-01T00:00:00Z", client: "transmission" });
+  });
+});

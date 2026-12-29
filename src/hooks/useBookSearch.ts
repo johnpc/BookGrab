@@ -94,6 +94,7 @@ export function useBookSearch(mamToken: string): BookSearchController {
               books: data.books,
               total: data.totalResults,
               hasMore: data.hasMore,
+              backends: data.backends,
             });
             if (!data.hasMore || data.books.length === 0) break;
             start += data.books.length;

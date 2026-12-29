@@ -1,8 +1,8 @@
 # BookGrab
 
-> **Disclaimer:** BookGrab is a personal project I built for myself. Support is limited to MyAnonyMouse (MAM) and Transmission.
+> **Disclaimer:** BookGrab is a personal project I built for myself. Support is limited to MyAnonyMouse (MAM) + Transmission, and Usenet via Prowlarr + SABnzbd.
 
-BookGrab is a simple, streamlined web app: search MyAnonyMouse for ebooks and audiobooks and send them to your Transmission client with one click.
+BookGrab is a simple, streamlined web app: search MyAnonyMouse and your Usenet indexers for ebooks and audiobooks and download them with one click. Usenet audiobooks come out the other end as one tagged, chaptered m4b.
 
 ![](public/bookgrab.png)
 
@@ -14,11 +14,14 @@ Most people looking for book automation probably want [Readarr](https://readarr.
 2. Readarr's author-based interface is too complicated to share with friends and family
 3. I wanted a simpler, more direct search-and-download experience
 
-BookGrab does one thing well: search MAM, download with a single click.
+BookGrab does one thing well: search, download with a single click.
 
 ## Features
 
 - Search MAM by title, author, narrator, series or tags; results stream in as they load, with a real progress bar
+- **Usenet as a second source**: results from every Usenet indexer in your Prowlarr are stitched into the same list (badged by indexer). One-tap download sends the NZB to SABnzbd
+- **Degrades, never dies**: if MAM's session is dead (or Prowlarr is down) you get a warning and the other source's results, not an error page
+- **Finished Usenet audiobooks become one m4b**: mp3/m4a chapter files are assembled with ffmpeg into a single m4b with chapters, cover art and full tags (title, author, narrator, series, year, genres, description) looked up on [Hardcover](https://hardcover.app) — dropped straight into your audiobook library
 - **English only** by default (one tap to include every language); non-English results carry a language badge
 - Filter by ebook / audiobook and sort by seeders, newest, size, title or downloads, instantly, without refetching
 - One-click send to Transmission with separate download paths for audiobooks and ebooks; the app remembers what you already grabbed and tells you when Transmission already has it
@@ -31,8 +34,10 @@ BookGrab does one thing well: search MAM, download with a single click.
 
 ### Prerequisites
 
-- A MyAnonyMouse account and a **dynamic seedbox** session token (MAM → Preferences → Security → create session with "Allow dynamic seedbox IP")
-- A running Transmission client
+- A MyAnonyMouse account and a **dynamic seedbox** session token (MAM → Preferences → Security → create session with "Allow dynamic seedbox IP"), plus a running Transmission client
+- and/or **Usenet**: a [Prowlarr](https://prowlarr.com) with Usenet indexers, a running [SABnzbd](https://sabnzbd.org), and (optional) a free [Hardcover API key](https://hardcover.app/account/api) for metadata
+
+Either source works alone; with both, results are stitched together.
 
 ### Option 1: Docker Compose (recommended)
 
@@ -46,10 +51,18 @@ services:
     environment:
       - MAM_TOKEN=your_mam_token_here            # seed only; rotations persist in /data
       - TRANSMISSION_URL=http://your-transmission-server:9091/transmission/rpc
-      - AUDIOBOOK_DESTINATION_PATH=/path/to/audiobooks
-      - EBOOK_DESTINATION_PATH=/path/to/ebooks
+      - AUDIOBOOK_DESTINATION_PATH=/downloads/audiobooks
+      - EBOOK_DESTINATION_PATH=/downloads/ebooks
+      # Usenet (optional): search through Prowlarr, download with SABnzbd, tag with Hardcover
+      - PROWLARR_URL=http://prowlarr:9696
+      - PROWLARR_API_KEY=your_prowlarr_api_key
+      - SABNZBD_URL=http://sabnzbd:8080
+      - SABNZBD_API_KEY=your_sabnzbd_api_key
+      - SABNZBD_CATEGORY=books
+      - HARDCOVER_API_KEY=your_hardcover_token
     volumes:
       - bookgrab_data:/data                      # keeps the rotated MAM session across restarts
+      - /path/to/downloads:/downloads            # Usenet only: BookGrab reads SABnzbd's output and writes the m4b
     restart: unless-stopped
 volumes:
   bookgrab_data:
@@ -99,13 +112,20 @@ No MAM account handy? `npm run dev:mock` runs the app against a built-in fake MA
 | `COPY_POLL_INTERVAL_MS` | no | How often to check Transmission for finished downloads (default 30000). |
 | `MAM_BASE_URL`, `MAM_SEEDBOX_URL` | no | Override MAM endpoints (used by tests). |
 | `MAM_KEEPALIVE_DISABLED` | no | `true` disables the twice-daily server-side session refresh. |
+| `PROWLARR_URL` / `PROWLARR_API_KEY` | no | Usenet search. Every enabled Usenet indexer in Prowlarr is searched (override with `PROWLARR_INDEXER_IDS=22,20`). |
+| `SABNZBD_URL` / `SABNZBD_API_KEY` | no | Usenet downloads. BookGrab fetches the NZB from Prowlarr and uploads it to SABnzbd, so SABnzbd never needs to reach Prowlarr. |
+| `SABNZBD_CATEGORY` | no | SABnzbd category for BookGrab jobs (default `books`). |
+| `SABNZBD_PATH_MAP` | no | Maps SABnzbd's completed-download paths to BookGrab's, same format as `TRANSMISSION_PATH_MAP`. |
+| `HARDCOVER_API_KEY` | no | Hardcover token used to tag finished audiobooks (title, author, narrator, series, year, genres, description, cover). Without it, tags come from the files and the release name. |
+| `FINALIZE_M4B` | no | `false` moves finished Usenet audiobooks as-is instead of assembling an m4b. Default on; needs `ffmpeg`/`ffprobe` (in the Docker image). |
+| `DOWNLOAD_QUEUE_FILE` / `DOWNLOAD_POLL_INTERVAL_MS` | no | Where pending SABnzbd jobs persist (Docker: `/data/download-queue.json`) and how often SABnzbd is polled (default 30000). |
 
 ### API
 
 | Endpoint | Description |
 | --- | --- |
-| `GET /api/search?q=…&start=0&sort=seeds&lang=en&category=audiobook` | One MAM page: `{ books, hasMore, totalResults }` |
-| `POST /api/grab` `{ torrentUrl, category }` | Send a MAM download link to Transmission: `{ success, message, duplicate }` |
+| `GET /api/search?q=…&start=0&sort=seeds&lang=en&category=audiobook` | One MAM page plus (on the first page) every Usenet hit: `{ books, hasMore, totalResults, backends }`. A backend that failed while the other answered is reported in `backends`, not as an error |
+| `POST /api/grab` `{ downloadUrl, source, category, title?, author?, releaseTitle? }` | Send a MAM link to Transmission or a Usenet link to SABnzbd: `{ success, message, duplicate, client }` |
 | `POST /api/mam-keepalive` | Refresh the MAM session (header `x-mam-token` to check your own) |
 | `GET /api/status` | Readiness and configuration summary (never includes secrets) |
 
@@ -128,7 +148,7 @@ npm run check       # all of the above, in CI order
 
 ### Mock backend
 
-`tests/mock/mock-backend.mjs` is a dependency-free fake of MAM's search and keepalive endpoints and Transmission's RPC, built from real (sanitised) MAM responses. It is what CI runs against, and what `npm run dev:mock` / `npm run start:mock` use. Query behaviours (`project hail mary`, `dune`, `nothing here`, `slow …`, `gated …`, `boom …`) are documented in [AGENTS.md](AGENTS.md).
+`tests/mock/mock-backend.mjs` is a dependency-free fake of MAM's search and keepalive endpoints, Transmission's RPC, Prowlarr's search/download API, SABnzbd's API and Hardcover's GraphQL, built from real (sanitised) responses. `POST /__mock/sab-complete` "finishes" SABnzbd jobs with real generated mp3s so the m4b assembly runs end to end in CI (ffmpeg is installed there). It is what CI runs against, and what `npm run dev:mock` / `npm run start:mock` use. Query behaviours (`project hail mary`, `dune`, `nothing here`, `slow …`, `gated …`, `boom …`) are documented in [AGENTS.md](AGENTS.md).
 
 ### CI
 
@@ -142,9 +162,19 @@ See [AGENTS.md](AGENTS.md) for the architecture, the explicit state machines, an
 - MyAnonyMouse JSON search API, Transmission RPC
 - Vitest, Playwright
 
+## How a Usenet audiobook becomes an m4b
+
+1. SABnzbd finishes the job (unpacks the RARs) into its `books` category folder.
+2. BookGrab polls SABnzbd, finds the folder, and probes every audio file with `ffprobe`.
+3. Hardcover is asked who the book is (release name first, then the parsed title/author); summaries and study guides are skipped.
+4. `ffmpeg` writes one m4b: a single m4b/m4a is remuxed (its chapters kept); several AAC files are concatenated without re-encoding; mp3/flac/ogg are concatenated and encoded to AAC at the source bitrate (48–128 kbps). One chapter per source file, named from its tag or file name. Cover art from the release or Hardcover is embedded.
+5. The result lands in `AUDIOBOOK_DESTINATION_PATH/<Author> - <Title>/<Author> - <Title>.m4b` with `cover.jpg`, `desc.txt` and `reader.txt`; SABnzbd's copy and history entry are removed. Ebooks are moved as-is.
+6. If assembly fails three times, the raw files are moved to the library instead so nothing is lost; `/api/status` → `downloads.lastError` says why.
+
 ## Limitations
 
-- Only works with MyAnonyMouse as the content source
-- Requires a Transmission client for downloads
+- Content sources are MyAnonyMouse (torrents) and whatever Usenet indexers Prowlarr has
+- Requires Transmission for MAM downloads and SABnzbd for Usenet downloads
+- MAM torrents are left as downloaded (they keep seeding); only Usenet downloads are assembled into m4b
 - No library management, just search and download
 - A single search loads at most 500 results; refine the query to see more

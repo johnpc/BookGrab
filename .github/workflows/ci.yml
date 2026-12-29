@@ -29,6 +29,10 @@ jobs:
 
       - run: npm ci
 
+      # The m4b assembly tests (unit + e2e) run the real ffmpeg, like the Docker image does.
+      - name: Install ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test

@@ -1,6 +1,7 @@
 "use client";
 
 import { SearchIcon } from "./icons";
+import type { BackendWarning } from "@/state/search";
 
 interface ErrorBannerProps {
   title: string;
@@ -32,6 +33,50 @@ export function ErrorBanner({ title, message, hint, action, tone = "error" }: Er
   );
 }
 
+const SOURCE_NAMES = { mam: "MyAnonyMouse", usenet: "Usenet" } as const;
+const OTHER_SOURCE = { mam: "Usenet", usenet: "MyAnonyMouse" } as const;
+
+/**
+ * One backend failed, the other answered. The search is not an error: the
+ * list below is real, just missing one source, and this says which and why.
+ */
+export function BackendWarningBanner({
+  warning,
+  onOpenSettings,
+  onRetry,
+}: {
+  warning: BackendWarning;
+  onOpenSettings: () => void;
+  onRetry: () => void;
+}) {
+  const needsToken = warning.code === "MAM_AUTH" || warning.code === "MAM_NOT_CONFIGURED";
+  return (
+    <div
+      className="banner banner--warning"
+      role="status"
+      data-testid="backend-warning"
+      data-source={warning.source}
+      data-code={warning.code ?? ""}
+    >
+      <div className="banner__body">
+        <div className="banner__title">
+          {SOURCE_NAMES[warning.source]} is unavailable — showing {OTHER_SOURCE[warning.source]} results only
+        </div>
+        <div>{warning.message}</div>
+        {warning.hint && <div className="banner__hint">{warning.hint}</div>}
+      </div>
+      <button
+        type="button"
+        className="banner__action"
+        onClick={needsToken ? onOpenSettings : onRetry}
+        data-testid="backend-warning-action"
+      >
+        {needsToken ? "Open settings" : "Try again"}
+      </button>
+    </div>
+  );
+}
+
 const EXAMPLES = ["Project Hail Mary", "Brandon Sanderson", "Discworld", "Ray Porter"];
 
 export function WelcomeState({ onExample }: { onExample: (query: string) => void }) {
@@ -42,8 +87,8 @@ export function WelcomeState({ onExample }: { onExample: (query: string) => void
       </div>
       <h2 className="empty__title">Discover your next read</h2>
       <p className="empty__text">
-        Search MyAnonyMouse for ebooks and audiobooks by title, author, narrator or series,
-        then send them straight to Transmission.
+        Search MyAnonyMouse and your Usenet indexers for ebooks and audiobooks by title, author,
+        narrator or series, then download them with one tap.
       </p>
       <div className="empty__examples">
         {EXAMPLES.map((example) => (

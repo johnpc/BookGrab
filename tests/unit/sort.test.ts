@@ -4,10 +4,11 @@ import type { Book } from "@/types";
 
 const book = (id: string, extra: Partial<Book>): Book => ({
   id,
+  source: "mam",
   title: id,
   author: "a",
   format: "epub",
-  torrentLink: "",
+  downloadUrl: "",
   category: "ebook",
   size: null,
   seeders: 0,
@@ -68,5 +69,15 @@ describe("sortBooks", () => {
     const copy = [...books];
     sortBooks(books, "size");
     expect(books).toEqual(copy);
+  });
+});
+
+describe("mixed sources", () => {
+  it("keeps MAM (real seeders) ahead of Usenet (grabs) for the seeders sort, mixes otherwise", () => {
+    const mam = book("m", { seeders: 5, completed: 10, size: "1.0 MiB" });
+    const usenet = book("u", { source: "usenet", seeders: 9000, completed: 9000, size: "2.0 MiB" });
+    expect(sortBooks([usenet, mam], "seeds").map((b) => b.id)).toEqual(["m", "u"]);
+    expect(sortBooks([mam, usenet], "times_completed").map((b) => b.id)).toEqual(["u", "m"]);
+    expect(sortBooks([mam, usenet], "size").map((b) => b.id)).toEqual(["u", "m"]);
   });
 });

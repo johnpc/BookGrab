@@ -12,16 +12,19 @@ test.describe("search", () => {
     await search(page, "project hail mary");
     await waitForSearch(page);
 
-    // Fixture has 20 rows, 10 of them English.
+    // MAM fixture has 20 rows, 10 of them English; the Usenet fixture adds 4 (no language filter there).
     await expect(page.getByTestId("lang-toggle")).toHaveAttribute("aria-pressed", "true");
-    await expect(cards(page)).toHaveCount(10);
+    await expect(cards(page)).toHaveCount(14);
     await expect(page.getByTestId("lang-badge")).toHaveCount(0);
-    await expect(page.getByTestId("search-status")).toContainText("10 results");
+    await expect(page.getByTestId("search-status")).toContainText("14 results");
     await expect(page).toHaveURL(/q=project\+hail\+mary/);
 
     await page.getByTestId("lang-toggle").click();
     await waitForSearch(page);
     await expect(page.getByTestId("lang-toggle")).toHaveAttribute("aria-pressed", "false");
+    // 20 MAM + 4 Usenet = 24 results, 20 per page.
+    await expect(page.getByTestId("search-status")).toContainText("24 results");
+    await expect(page.getByTestId("search-status")).toContainText("Page 1 of 2");
     await expect(cards(page)).toHaveCount(20);
     await expect(page.getByTestId("lang-badge").first()).toBeVisible();
     await expect(page).toHaveURL(/lang=all/);
@@ -29,7 +32,7 @@ test.describe("search", () => {
     // The preference sticks across a reload.
     await page.reload();
     await waitForSearch(page);
-    await expect(cards(page)).toHaveCount(20);
+    await expect(page.getByTestId("search-status")).toContainText("24 results");
     assertNoErrors();
   });
 
@@ -39,12 +42,12 @@ test.describe("search", () => {
     const before = (await mock.state(request)).searchCalls;
 
     await page.getByRole("radio", { name: /Audiobooks/ }).click();
-    await expect(cards(page)).toHaveCount(12);
+    await expect(cards(page)).toHaveCount(15);
     await expect(cards(page).first()).toHaveAttribute("data-category", "audiobook");
     await expect(page).toHaveURL(/type=audiobook/);
 
     await page.getByRole("radio", { name: /Ebooks/ }).click();
-    await expect(cards(page)).toHaveCount(8);
+    await expect(cards(page)).toHaveCount(9);
 
     await page.getByRole("radio", { name: /^All/ }).click();
     await page.getByTestId("sort-select").selectOption("size");
@@ -97,7 +100,7 @@ test.describe("search", () => {
     await expect(page.getByTestId("search-input")).toHaveValue("project hail mary");
     await expect(page.getByRole("radio", { name: /Audiobooks/ })).toHaveAttribute("aria-checked", "true");
     await expect(page.getByTestId("sort-select")).toHaveValue("size");
-    await expect(cards(page)).toHaveCount(12);
+    await expect(cards(page)).toHaveCount(15);
     await expect(cards(page).first()).toHaveAttribute("data-book-id", "1246279");
   });
 
@@ -108,13 +111,13 @@ test.describe("search", () => {
 
     await search(page, "project hail mary");
     await waitForSearch(page);
-    await expect(cards(page)).toHaveCount(10);
+    await expect(cards(page)).toHaveCount(14);
 
     // Now let the old request finish; the UI must not change.
     await mock.release(request);
     await expect.poll(async () => (await mock.state(request)).servedGated).toBe(1);
     await expect(page.getByTestId("search-status")).toContainText("project hail mary");
-    await expect(cards(page)).toHaveCount(10);
+    await expect(cards(page)).toHaveCount(14);
     await expect(page.getByTestId("search-status")).toHaveAttribute("data-status", "ready");
   });
 
@@ -135,7 +138,7 @@ test.describe("search", () => {
     await search(page, "slow project hail mary");
     await expect(page.getByTestId("results-skeleton")).toBeVisible();
     await expect(page.getByTestId("search-progress")).toBeVisible();
-    await expect(page.getByTestId("search-status")).toContainText("Searching MyAnonyMouse");
+    await expect(page.getByTestId("search-status")).toContainText("Searching for");
     await waitForSearch(page);
     await expect(page.getByTestId("results-skeleton")).toHaveCount(0);
   });

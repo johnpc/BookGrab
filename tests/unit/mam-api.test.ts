@@ -54,7 +54,7 @@ describe("mapMamItem", () => {
       language: 1,
       langCode: "ENG",
     });
-    expect(book.torrentLink).toBe(`${base}/tor/download.php/FIXTURE-DL-720129`);
+    expect(book.downloadUrl).toBe(`${base}/tor/download.php/FIXTURE-DL-720129`);
   });
 
   it("maps an ebook row with no narrator", () => {

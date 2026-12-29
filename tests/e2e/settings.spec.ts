@@ -43,21 +43,28 @@ test.describe("settings", () => {
     await page.getByTestId("settings-save").click();
     await expect(page.getByTestId("settings-dialog")).toHaveCount(0);
 
+    // MAM rejects the token, Usenet still answers: a warning, not an error, and the Usenet results.
     await search(page, "project hail mary");
-    await waitForSearch(page, "error");
-    const banner = page.getByTestId("error-banner");
+    await waitForSearch(page);
+    const banner = page.getByTestId("backend-warning");
+    await expect(banner).toHaveAttribute("data-source", "mam");
+    await expect(banner).toHaveAttribute("data-code", "MAM_AUTH");
+    await expect(banner).toContainText("MyAnonyMouse is unavailable — showing Usenet results only");
     await expect(banner).toContainText("rejected the session token");
     await expect(banner).toContainText("Check the MAM session token in Settings");
-    await banner.getByTestId("error-action").click();
+    await expect(cards(page)).toHaveCount(4);
+    await expect(page.getByTestId("error-banner")).toHaveCount(0);
+    await banner.getByTestId("backend-warning-action").click();
     await expect(page.getByTestId("settings-dialog")).toBeVisible();
 
-    // Clearing the token falls back to the server session and the search works.
+    // Clearing the token falls back to the server session and both backends answer.
     await page.getByTestId("mam-token-input").fill("");
     await page.getByTestId("settings-save").click();
     await expect(page.getByTestId("settings-dialog")).toHaveCount(0);
     await search(page, "project hail mary");
     await waitForSearch(page);
-    await expect(cards(page)).toHaveCount(10);
+    await expect(page.getByTestId("backend-warning")).toHaveCount(0);
+    await expect(cards(page)).toHaveCount(14);
   });
 
   test("theme preference applies immediately and persists", async ({ page }) => {
@@ -73,12 +80,28 @@ test.describe("settings", () => {
     await expect(page.locator("html")).not.toHaveAttribute("data-theme", /.+/);
   });
 
-  test("upstream MAM failures are reported with a retry", async ({ page }) => {
+  test("upstream MAM failures degrade to Usenet results with a retry", async ({ page }) => {
     await page.goto("/");
     await search(page, "boom dune");
+    await waitForSearch(page);
+    const banner = page.getByTestId("backend-warning");
+    await expect(banner).toHaveAttribute("data-source", "mam");
+    await expect(banner).toContainText("MyAnonyMouse returned 500");
+    await expect(banner.getByTestId("backend-warning-action")).toHaveText("Try again");
+    await expect(cards(page)).toHaveCount(2);
+    await expect(cards(page).first()).toHaveAttribute("data-source", "usenet");
+  });
+
+  test("when every backend fails the search is an error that names both", async ({ page }) => {
+    await page.goto("/");
+    await search(page, "boom usenetboom dune");
     await waitForSearch(page, "error");
-    await expect(page.getByTestId("error-banner")).toContainText("MyAnonyMouse returned 500");
+    const banner = page.getByTestId("error-banner");
+    await expect(banner).toContainText("MyAnonyMouse returned 500");
+    await expect(banner).toContainText("Usenet also failed");
+    await expect(banner).toContainText("Prowlarr returned 500");
     await expect(page.getByTestId("error-action")).toHaveText("Try again");
+    await expect(page.getByTestId("backend-warning")).toHaveCount(0);
   });
 });
 

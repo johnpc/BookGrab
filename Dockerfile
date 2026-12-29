@@ -29,6 +29,9 @@ WORKDIR /app
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 
+# ffmpeg/ffprobe assemble finished Usenet audiobooks into one tagged m4b.
+RUN apk add --no-cache ffmpeg
+
 RUN addgroup --system --gid 1001 nodejs
 RUN adduser --system --uid 1001 nextjs
 
@@ -42,6 +45,7 @@ COPY --from=builder /app/.next/static ./.next/static
 # a named volume here or the token resets to the MAM_TOKEN seed on restart.
 ENV MAM_TOKEN_FILE=/data/mam_token
 ENV COPY_QUEUE_FILE=/data/copy-queue.json
+ENV DOWNLOAD_QUEUE_FILE=/data/download-queue.json
 RUN mkdir -p /data
 
 # Set proper permissions

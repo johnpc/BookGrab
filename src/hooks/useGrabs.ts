@@ -8,7 +8,7 @@ import {
   type GrabMap,
 } from "@/state/grab";
 import { isStringRecord, readJson, STORAGE_KEYS, writeJson } from "@/lib/storage";
-import type { ApiError, Book, GrabResponse } from "@/types";
+import type { ApiError, Book, GrabRequest, GrabResponse } from "@/types";
 import { isApiError, readApiResponse } from "@/lib/read-api-response";
 
 /** Keep the persisted "already grabbed" list bounded. */
@@ -49,7 +49,14 @@ export function useGrabs(): GrabsController {
       const response = await fetch("/api/grab", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ torrentUrl: book.torrentLink, category: book.category }),
+        body: JSON.stringify({
+          downloadUrl: book.downloadUrl,
+          source: book.source,
+          category: book.category,
+          title: book.title,
+          author: book.author,
+          releaseTitle: book.releaseTitle,
+        } satisfies GrabRequest),
       });
       const data = await readApiResponse<GrabResponse>(response);
       if (!response.ok || isApiError(data) || !("success" in data)) {
@@ -66,6 +73,7 @@ export function useGrabs(): GrabsController {
         bookId: book.id,
         duplicate: data.duplicate,
         at: new Date().toISOString(),
+        client: data.client,
       });
     } catch (error) {
       dispatch({

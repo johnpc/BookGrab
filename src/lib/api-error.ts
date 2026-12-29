@@ -34,6 +34,9 @@ function defaultStatus(code: ApiErrorCode): number {
     case "MAM_AUTH":
     case "MAM_UPSTREAM":
     case "TRANSMISSION_UPSTREAM":
+    case "USENET_NOT_CONFIGURED":
+    case "USENET_UPSTREAM":
+    case "SABNZBD_UPSTREAM":
       return 503;
     case "UNREACHABLE":
       // Client-side only; never produced by a route.

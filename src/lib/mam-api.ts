@@ -118,12 +118,13 @@ export function mapMamItem(item: MamSearchItem, baseUrl: string): Book {
 
   return {
     id: String(item.id),
+    source: "mam",
     title: item.title?.trim() || "Unknown Title",
     author,
     narrator,
     format,
     length,
-    torrentLink: `${baseUrl}/tor/download.php/${item.dl ?? ""}`,
+    downloadUrl: `${baseUrl}/tor/download.php/${item.dl ?? ""}`,
     category,
     size: item.size ?? null,
     seeders: toInt(item.seeders),
@@ -149,7 +150,10 @@ export interface SearchOptions {
   mainCategories?: string[];
 }
 
-export async function searchBooks(options: SearchOptions): Promise<SearchResponse> {
+/** One MAM page without the per-backend status; /api/search adds that when stitching. */
+export type MamPage = Omit<SearchResponse, "backends">;
+
+export async function searchBooks(options: SearchOptions): Promise<MamPage> {
   const {
     query,
     mamToken,
