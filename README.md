@@ -60,6 +60,8 @@ services:
       - SABNZBD_API_KEY=your_sabnzbd_api_key
       - SABNZBD_CATEGORY=books
       - HARDCOVER_API_KEY=your_hardcover_token
+      # Metrics (optional): set a secret to enable Prometheus scraping of /api/metrics
+      # - METRICS_TOKEN=change-me
     volumes:
       - bookgrab_data:/data                      # keeps the rotated MAM session across restarts
       - /path/to/downloads:/downloads            # Usenet only: BookGrab reads SABnzbd's output and writes the m4b
@@ -119,6 +121,7 @@ No MAM account handy? `npm run dev:mock` runs the app against a built-in fake MA
 | `HARDCOVER_API_KEY` | no | Hardcover token used to tag finished audiobooks (title, author, narrator, series, year, genres, description, cover). Without it, tags come from the files and the release name. |
 | `FINALIZE_M4B` | no | `false` moves finished Usenet audiobooks as-is instead of assembling an m4b. Default on; needs `ffmpeg`/`ffprobe` (in the Docker image). |
 | `DOWNLOAD_QUEUE_FILE` / `DOWNLOAD_POLL_INTERVAL_MS` | no | Where pending SABnzbd jobs persist (Docker: `/data/download-queue.json`) and how often SABnzbd is polled (default 30000). |
+| `METRICS_TOKEN` | no | Enables Prometheus metrics at `GET /api/metrics` for callers sending `Authorization: Bearer <token>`. Unset = nothing collected, endpoint 404. See [Metrics](#metrics-optional). |
 
 ### API
 
@@ -128,8 +131,36 @@ No MAM account handy? `npm run dev:mock` runs the app against a built-in fake MA
 | `POST /api/grab` `{ downloadUrl, source, category, title?, author?, releaseTitle? }` | Send a MAM link to Transmission or a Usenet link to SABnzbd: `{ success, message, duplicate, client }` |
 | `POST /api/mam-keepalive` | Refresh the MAM session (header `x-mam-token` to check your own) |
 | `GET /api/status` | Readiness and configuration summary (never includes secrets) |
+| `GET /api/metrics` | Prometheus text exposition; only with `METRICS_TOKEN` set and `Authorization: Bearer <token>` (404 when unset, 401 on a wrong token) |
 
 Errors are always `{ error, code, hint? }`.
+
+### Metrics (optional)
+
+BookGrab can expose Prometheus metrics. They are off unless `METRICS_TOKEN` is set, so
+nothing is collected and `/api/metrics` is 404 by default. With a token, Prometheus scrapes
+it with a bearer token:
+
+```yaml
+scrape_configs:
+  - job_name: bookgrab
+    scrape_interval: 30s
+    metrics_path: /api/metrics
+    bearer_token: change-me          # the same value as METRICS_TOKEN
+    static_configs:
+      - targets: ["bookgrab:3000"]
+```
+
+What you get (all `bookgrab_*`, plus Node's `process_*` / `nodejs_*`):
+
+- `bookgrab_searches_total{source,outcome}` and `bookgrab_grabs_total{source,kind,outcome}` — searches and one-click downloads per source (`mam`, `usenet`)
+- `bookgrab_downloads_completed_total{source,kind}`, `bookgrab_m4b_assemblies_total{outcome}`, `bookgrab_m4b_assembly_duration_seconds` — what the pollers finished and how long ffmpeg took
+- `bookgrab_mam_session_ok` / `bookgrab_mam_session_last_ok_timestamp_seconds` — 1 while the server's MAM session passes its keepalive, 0 after an IP mismatch or an invalid/expired session (alert on this instead of running an external watchdog)
+- `bookgrab_upstream_requests_total{dependency,outcome}` and `bookgrab_upstream_request_duration_seconds{dependency}` — every call to MAM, Prowlarr, SABnzbd, Transmission and Hardcover, classified `ok | client_error | server_error | timeout | network_error`
+- `bookgrab_hardcover_lookups_total{outcome}`, `bookgrab_queue_depth{queue}`, `bookgrab_build_info{version}`
+
+The full list with label values and bucket boundaries is in [docs/architecture.md](docs/architecture.md#metrics-optional).
+The token is only ever compared (constant-time), never logged.
 
 ## Development
 
@@ -154,7 +185,12 @@ npm run check       # all of the above, in CI order
 
 `.github/workflows/ci.yml` runs lint, typecheck, unit tests, the production build and the Playwright suite on every push and pull request, then builds and publishes the multi-arch Docker image on `main` and tags. The image only publishes if every test passed.
 
-See [AGENTS.md](AGENTS.md) for the architecture, the explicit state machines, and the rules for changing this codebase.
+### Architecture
+
+[docs/architecture.md](docs/architecture.md) has the system diagram (client → BookGrab →
+MAM / Prowlarr / Transmission / SABnzbd / Hardcover / ffmpeg → library) and the metrics
+reference. See [AGENTS.md](AGENTS.md) for the code layout, the explicit state machines, and
+the rules for changing this codebase.
 
 ## Technologies
 
