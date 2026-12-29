@@ -59,6 +59,7 @@ src/
     api/grab           POST MAM link → Transmission, Usenet link → SABnzbd
     api/mam-keepalive  POST refresh (and rotate) a MAM session
     api/status         GET  readiness + configuration summary (no secrets)
+    api/metrics        GET  Prometheus text exposition; 404 unless METRICS_TOKEN set, 401 without the bearer
   components/          Presentational components, CSS classes from globals.css
     HomeClient.tsx     The page: URL ⇄ state, wires hooks to components
   hooks/
@@ -66,6 +67,7 @@ src/
     useGrabs.ts        Grab controller: per-book state map + localStorage
   state/               Explicit state machines (pure reducers, unit tested)
   lib/                 Server libs (MAM, Transmission, Prowlarr, SABnzbd, Hardcover, token) + pure helpers
+    metrics.ts         Optional prom-client registry (globalThis singleton), timedFetch, record* helpers; all no-ops without METRICS_TOKEN
     post-download.ts   SABnzbd job queue: poll, assemble m4b / move, retry, give up safely
     m4b/plan.ts        Pure: classify files, order, chapters, tags, FFMETADATA (unit tested, no ffmpeg)
     m4b/assemble.ts    Runs ffprobe/ffmpeg for a plan (tested with real ffmpeg)
@@ -82,7 +84,8 @@ scripts/start-standalone.mjs  Runs .next/standalone like the Docker image
 Every `/api/*` error body is `{ error, code, hint? }` with `code` one of
 `BAD_REQUEST | MAM_NOT_CONFIGURED | MAM_AUTH | MAM_UPSTREAM |
 TRANSMISSION_UPSTREAM | USENET_NOT_CONFIGURED | USENET_UPSTREAM |
-SABNZBD_UPSTREAM | INTERNAL` (`src/types/index.ts`).
+SABNZBD_UPSTREAM | INTERNAL` (`src/types/index.ts`); `/api/metrics` alone adds
+`NOT_FOUND` (404, metrics disabled) and `UNAUTHORIZED` (401, bad bearer token).
 
 **Degraded is not an error.** `/api/search` asks MAM and Usenet in parallel.
 If one fails and the other answers, the response is HTTP 200 with the failure
@@ -122,6 +125,7 @@ code `UNREACHABLE`.
 | `HARDCOVER_API_KEY` / `HARDCOVER_URL` | Metadata for finished audiobooks. Tests point the URL at the mock. |
 | `FINALIZE_M4B` / `FFMPEG_PATH` / `FFPROBE_PATH` | `false` moves Usenet audiobooks as-is. Binaries default to `ffmpeg`/`ffprobe` on PATH. |
 | `DOWNLOAD_QUEUE_FILE` / `DOWNLOAD_POLL_INTERVAL_MS` | Pending SABnzbd jobs (Docker: `/data/download-queue.json`), poll interval (falls back to the copy interval). |
+| `METRICS_TOKEN` | Optional. Enables Prometheus metrics; `GET /api/metrics` needs `Authorization: Bearer <token>`. Unset = no registry, no collection, 404. |
 
 ## State machines
 
@@ -226,6 +230,34 @@ query), else from the files' own tags, else the release name. Output is
 written as `.part` then renamed; an existing folder gets ` (2)`. Ebooks (and
 audiobooks without ffmpeg) are moved as-is. Observable: `/api/status` →
 `downloads: { pending, finalized, failed, lastError }`, `finalizeM4b`.
+
+### Metrics (`lib/metrics.ts`, `app/api/metrics/route.ts`)
+
+Off by default: `isMetricsEnabled()` is `!!process.env.METRICS_TOKEN`, and while it
+is false no registry exists and every `record*` call returns at once. With a
+token, one prom-client `Registry` lives on `globalThis.__bookgrabMetrics`
+(route modules, the instrumentation hook and libs may be instantiated more than
+once; they must share the counters) with `collectDefaultMetrics()`.
+
+Every metric is declared in `metrics.ts`; the names, label values and buckets
+are a contract with the dashboards that read them and are listed in
+`docs/architecture.md`. Rules: snake_case, unit suffix, `_total` on counters,
+label values are fixed enums (never ids, titles or user names). All five
+upstream clients fetch through `timedFetch(dependency, …)`, which records
+`bookgrab_upstream_requests_total{dependency,outcome}` and the duration
+histogram; `classifyStatus`/`classifyError` are pure and unit tested
+(Transmission's 409 handshake is passed as `treatAsOk`). Business counters sit
+where the outcome is known: `/api/search` (per source, `degraded` when that
+source failed but the other answered), `/api/grab`, the copy and download
+pollers (`downloads_completed`, `queue_depth`), `assembleM4b`, `lookupBook`,
+and `refreshMamSession`, which sets `bookgrab_mam_session_ok` to 0 on any
+failed refresh of the server's own token (IP mismatch, invalid session,
+unreachable) and back to 1 on success.
+
+`GET /api/metrics` (Node runtime) is 404 when disabled, 401 unless
+`Authorization: Bearer <METRICS_TOKEN>` matches in constant time, else the text
+exposition. The token is never logged. The e2e suite runs without a token;
+metrics are covered by `tests/unit/metrics*.test.ts`.
 
 ### Theme (`lib/theme.ts`)
 

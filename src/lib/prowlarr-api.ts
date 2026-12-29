@@ -1,5 +1,6 @@
 import { getProwlarrConfig } from "./env";
 import { AppError } from "./api-error";
+import { timedFetch } from "./metrics";
 import type { Book, BookCategory } from "@/types";
 
 /**
@@ -191,7 +192,7 @@ async function prowlarrFetch(path: string, init: RequestInit = {}): Promise<Resp
   if (!config) throw new AppError("USENET_NOT_CONFIGURED", "Usenet search is not configured.");
   let response: Response;
   try {
-    response = await fetch(`${config.url}${path}`, {
+    response = await timedFetch("prowlarr", `${config.url}${path}`, {
       ...init,
       headers: { ...(init.headers ?? {}), "X-Api-Key": config.apiKey, Accept: "application/json" },
       cache: "no-store",
@@ -284,7 +285,7 @@ export async function fetchNzb(downloadUrl: string): Promise<{ filename: string;
   url.searchParams.set("apikey", config.apiKey);
   let response: Response;
   try {
-    response = await fetch(url, { redirect: "follow", cache: "no-store", signal: AbortSignal.timeout(60_000) });
+    response = await timedFetch("prowlarr", url, { redirect: "follow", cache: "no-store", signal: AbortSignal.timeout(60_000) });
   } catch (error) {
     throw new AppError("USENET_UPSTREAM", "Could not download the NZB from Prowlarr.", { cause: error });
   }

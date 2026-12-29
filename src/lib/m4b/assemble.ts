@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { promisify } from "node:util";
 import type { BookMetadata } from "../hardcover";
+import { recordM4bAssembly } from "../metrics";
 import { buildConcatList, buildFfMetadata, classifyFiles, planM4b, type M4bPlan, type ProbedFile } from "./plan";
 
 /**
@@ -123,6 +124,19 @@ export interface AssembleOptions {
  * untouched; the caller decides whether to delete it afterwards.
  */
 export async function assembleM4b(options: AssembleOptions): Promise<AssembleResult> {
+  const started = performance.now();
+  const seconds = () => (performance.now() - started) / 1000;
+  try {
+    const result = await assemble(options);
+    recordM4bAssembly("ok", seconds());
+    return result;
+  } catch (error) {
+    recordM4bAssembly("error", seconds());
+    throw error;
+  }
+}
+
+async function assemble(options: AssembleOptions): Promise<AssembleResult> {
   const files = await listFiles(options.sourceDir);
   const classified = classifyFiles(files);
   if (classified.audio.length === 0) {

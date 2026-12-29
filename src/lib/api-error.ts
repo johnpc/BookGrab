@@ -43,6 +43,10 @@ function defaultStatus(code: ApiErrorCode): number {
       return 503;
     case "INTERNAL":
       return 500;
+    case "NOT_FOUND":
+      return 404;
+    case "UNAUTHORIZED":
+      return 401;
   }
 }
 

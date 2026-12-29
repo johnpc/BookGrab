@@ -68,6 +68,9 @@ export type ApiErrorCode =
   | "USENET_UPSTREAM"
   | "SABNZBD_UPSTREAM"
   | "INTERNAL"
+  /** /api/metrics only: the endpoint is disabled (404) or the bearer token is wrong (401). */
+  | "NOT_FOUND"
+  | "UNAUTHORIZED"
   /** Synthesised by the browser when the response was not BookGrab JSON (proxy/tunnel error page). */
   | "UNREACHABLE";
 

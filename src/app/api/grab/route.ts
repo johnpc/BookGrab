@@ -7,7 +7,8 @@ import { enqueueDownload, isKnownDownload } from "@/lib/post-download";
 import { getSabnzbdConfig } from "@/lib/env";
 import { safeName } from "@/lib/m4b/plan";
 import { AppError, errorResponse } from "@/lib/api-error";
-import type { GrabRequest, GrabResponse } from "@/types";
+import { recordGrab } from "@/lib/metrics";
+import type { BookCategory, BookSource, GrabRequest, GrabResponse } from "@/types";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +24,8 @@ export const dynamic = "force-dynamic";
  */
 export async function POST(request: NextRequest) {
   let fallback: "TRANSMISSION_UPSTREAM" | "SABNZBD_UPSTREAM" = "TRANSMISSION_UPSTREAM";
+  // Known once the request validated; a malformed request is not a grab attempt.
+  let grab: { source: BookSource; kind: BookCategory } | undefined;
   try {
     let body: unknown;
     try {
@@ -44,6 +47,7 @@ export async function POST(request: NextRequest) {
     if (source !== "mam" && source !== "usenet") {
       throw new AppError("BAD_REQUEST", "source must be mam or usenet");
     }
+    grab = { source, kind: category };
 
     let response: GrabResponse;
     if (source === "usenet") {
@@ -86,8 +90,10 @@ export async function POST(request: NextRequest) {
         client: "transmission",
       };
     }
+    recordGrab(grab.source, grab.kind, response.duplicate ? "duplicate" : "ok");
     return NextResponse.json(response);
   } catch (error) {
+    if (grab) recordGrab(grab.source, grab.kind, "error");
     if (!(error instanceof AppError) || error.code === "INTERNAL") {
       console.error("Grab API error:", error);
     }

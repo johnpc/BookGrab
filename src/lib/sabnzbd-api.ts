@@ -1,5 +1,6 @@
 import { getSabnzbdConfig } from "./env";
 import { AppError } from "./api-error";
+import { timedFetch } from "./metrics";
 
 /**
  * SABnzbd JSON API. BookGrab downloads the NZB itself (through Prowlarr) and
@@ -43,7 +44,7 @@ async function sabRequest(params: Record<string, string>, init: RequestInit = {}
   const search = new URLSearchParams({ ...params, apikey: config.apiKey, output: "json" });
   let response: Response;
   try {
-    response = await fetch(`${config.url}/api?${search.toString()}`, {
+    response = await timedFetch("sabnzbd", `${config.url}/api?${search.toString()}`, {
       ...init,
       cache: "no-store",
       signal: init.signal ?? AbortSignal.timeout(60_000),
