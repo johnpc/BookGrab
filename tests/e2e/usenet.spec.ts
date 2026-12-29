@@ -17,7 +17,7 @@ type MockState = Awaited<ReturnType<typeof mock.state>> & {
   sabJobs: { nzoId: string; name: string; cat: string; status: string; storage: string | null }[];
 };
 const state = async (request: APIRequestContext) => (await mock.state(request)) as MockState;
-const sabComplete = (request: APIRequestContext, options: { fail?: boolean } = {}) =>
+const sabComplete = (request: APIRequestContext, options: { fail?: boolean; single?: boolean } = {}) =>
   request.post(`${mock.origin}/__mock/sab-complete`, { data: options });
 const downloads = async (request: APIRequestContext) =>
   ((await (await request.get("/api/status")).json()) as {
@@ -184,6 +184,25 @@ test.describe("usenet post-download", () => {
     expect(probed.chapters.map((c) => c.tags.title)).toEqual(["Prologue", "Chapter 1"]);
     expect(probed.streams.find((s) => s.codec_type === "audio")?.codec_name).toBe("aac");
     expect(probed.streams.find((s) => s.codec_type === "video")).toMatchObject({ codec_name: "mjpeg", disposition: { attached_pic: 1 } });
+  });
+
+  test("a single-file job (SABnzbd reports the file, not the folder) is remuxed and retagged", async ({ page, request }) => {
+    const before = await downloads(request);
+    test.skip(!before.finalizeM4b, "ffmpeg is not installed on this machine");
+    await page.goto("/?q=project+hail+mary");
+    await waitForSearch(page);
+    await usenetCards(page).filter({ hasText: "9,556" }).getByTestId("grab-button").click();
+    await expect(usenetCards(page).filter({ hasText: "9,556" })).toHaveAttribute("data-grab-status", "added");
+    expect((await (await sabComplete(request, { single: true })).json()).completed).toBe(1);
+
+    await expect.poll(async () => (await downloads(request)).downloads.finalized, { timeout: 20_000 }).toBe(before.downloads.finalized + 1);
+    const file = join(E2E_AUDIOBOOKS, "Andy Weir - Project Hail Mary", "Andy Weir - Project Hail Mary.m4b");
+    const { stdout } = await run("ffprobe", ["-v", "error", "-print_format", "json", "-show_format", "-show_streams", file]);
+    const probed = JSON.parse(stdout) as { format: { tags: Record<string, string> }; streams: { codec_type: string; codec_name: string }[] };
+    expect(probed.format.tags).toMatchObject({ title: "Project Hail Mary", artist: "Andy Weir", composer: "Ray Porter" });
+    expect(probed.streams.filter((s) => s.codec_type === "audio")).toEqual([expect.objectContaining({ codec_name: "aac" })]);
+    // The whole job folder is gone, not just the file.
+    await expect(readdir(E2E_SAB_COMPLETE)).resolves.toEqual([]);
   });
 
   test("a failed SABnzbd job is counted and explained", async ({ page, request }) => {

@@ -176,15 +176,30 @@ async function moveAsIs(source: string, destinationRoot: string, name: string): 
   return target;
 }
 
-async function finishOne(item: PendingDownload, storage: string): Promise<string> {
+/**
+ * SABnzbd's `storage` is the job folder for multi-file jobs but the file
+ * itself for single-file jobs. Work on the job folder either way, unless the
+ * file sits directly in the category folder (SABnzbd "no job folders" mode).
+ */
+export async function resolveJobDir(storage: string, category: string): Promise<{ jobDir: string; jobName: string }> {
   const source = localStoragePath(storage);
-  await stat(source); // throws when the path map is wrong
-  const jobName = basename(storage);
+  const info = await stat(source); // throws when the path map is wrong
+  if (info.isDirectory()) return { jobDir: source, jobName: basename(storage) };
+  const parent = dirname(source);
+  if (basename(parent).toLowerCase() === category.toLowerCase()) {
+    return { jobDir: source, jobName: basename(storage).replace(/\.[^.]+$/, "") };
+  }
+  return { jobDir: parent, jobName: basename(parent) };
+}
+
+async function finishOne(item: PendingDownload, storage: string): Promise<string> {
+  const sabCategory = getSabnzbdConfig()?.category ?? "books";
+  const { jobDir, jobName } = await resolveJobDir(storage, sabCategory);
 
   if (item.category === "audiobook" && (await canFinalizeM4b())) {
     const meta = await findMetadata(item);
     const result = await assembleM4b({
-      sourceDir: source,
+      sourceDir: jobDir,
       destinationDir: localDestination("audiobook"),
       meta,
       fallback: { title: item.title, author: item.author },
@@ -192,11 +207,11 @@ async function finishOne(item: PendingDownload, storage: string): Promise<string
     console.log(
       `Downloads: assembled "${basename(result.output)}" (${result.plan.strategy}, ${result.plan.chapters.length} chapters, metadata from ${result.metadataSource})`,
     );
-    await rm(source, { recursive: true, force: true });
+    await rm(jobDir, { recursive: true, force: true });
     return result.output;
   }
 
-  const target = await moveAsIs(source, localDestination(item.category), jobName);
+  const target = await moveAsIs(jobDir, localDestination(item.category), jobName);
   console.log(`Downloads: moved "${jobName}" to ${target}`);
   return target;
 }
@@ -245,7 +260,8 @@ export async function processDownloadQueue(): Promise<void> {
         if (attempts >= MAX_ATTEMPTS) {
           // Last resort: keep the files where the user can find them.
           try {
-            const target = await moveAsIs(localStoragePath(status.storage), localDestination(item.category), basename(status.storage));
+            const { jobDir, jobName } = await resolveJobDir(status.storage, getSabnzbdConfig()?.category ?? "books");
+            const target = await moveAsIs(jobDir, localDestination(item.category), jobName);
             console.error(`Downloads: gave up assembling "${item.title}", moved the raw files to ${target}`);
           } catch (moveError) {
             console.error(`Downloads: could not even move "${item.title}":`, moveError);

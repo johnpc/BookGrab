@@ -22,7 +22,9 @@
  *   GET|POST /api?mode=...                 SABnzbd (version, addfile, queue, history, history delete)
  *   POST /v1/graphql                       Hardcover (search + book detail for Project Hail Mary)
  *   POST /__mock/sab-complete              Finish every SABnzbd job: writes real mp3s (needs ffmpeg) and
- *                                          marks it Completed; body { fail: true } marks them Failed instead
+ *                                          marks it Completed; { fail: true } marks them Failed instead;
+ *                                          { single: true } writes one m4b and, like SABnzbd, reports the
+ *                                          FILE (not the folder) as storage
  *
  * Usenet query behaviours: "project hail mary" → 4 fixture releases (3 audiobooks, 1 epub);
  * "usenetboom …" → Prowlarr HTTP 500; "nothing here" → none; anything else → 2 generated releases.
@@ -379,6 +381,14 @@ function completeSabJobs(options) {
     rmSync(local, { recursive: true, force: true });
     mkdirSync(local, { recursive: true });
     const ffmpeg = (args) => execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", ...args], { stdio: "pipe" });
+    if (options.single) {
+      const file = join(local, `${safe.replace(/ /g, ".")}.m4b`);
+      ffmpeg(["-f", "lavfi", "-i", "sine=frequency=440:duration=2", "-c:a", "aac", "-b:a", "48k", "-metadata", "title=Old Title", "-f", "mp4", file]);
+      job.status = "Completed";
+      job.storage = `/mock/sab/complete/books/${safe}/${safe.replace(/ /g, ".")}.m4b`;
+      completed++;
+      continue;
+    }
     ffmpeg(["-f", "lavfi", "-i", "sine=frequency=440:duration=1", "-c:a", "libmp3lame", "-b:a", "64k", "-metadata", "title=Prologue", join(local, "01 - Prologue.mp3")]);
     ffmpeg(["-f", "lavfi", "-i", "sine=frequency=550:duration=1", "-c:a", "libmp3lame", "-b:a", "64k", join(local, "02 - Chapter 1.mp3")]);
     ffmpeg(["-f", "lavfi", "-i", "color=c=red:s=64x64:d=0.1", "-frames:v", "1", join(local, "cover.jpg")]);
