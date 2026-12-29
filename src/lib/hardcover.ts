@@ -159,7 +159,13 @@ function parseHits(results: unknown): SearchHit[] {
   return hits.map((h) => h.document ?? {}).filter(Boolean);
 }
 
-export function toMetadata(book: BookDetail): BookMetadata {
+/**
+ * Pick the audio edition the release most likely is: one whose narrator is
+ * named in the release, else the most popular. Narrators come from that one
+ * edition only; a book read by five people over the years has five editions,
+ * not five narrators.
+ */
+export function toMetadata(book: BookDetail, releaseHint = ""): BookMetadata {
   const names = (list: BookDetail["contributions"], role: RegExp) =>
     (list ?? [])
       .filter((c) => role.test(c.contribution ?? "Author"))
@@ -167,8 +173,11 @@ export function toMetadata(book: BookDetail): BookMetadata {
       .filter((n): n is string => Boolean(n));
   const authors = names(book.contributions, /^author$|^$/i);
   const editions = book.editions ?? [];
-  const narrators = Array.from(new Set(editions.flatMap((e) => names(e.contributions, /narrator|reader/i))));
-  const best = editions[0];
+  const narratorsOf = (e: NonNullable<BookDetail["editions"]>[number]) => names(e.contributions, /narrator|reader/i);
+  const mentioned = (e: NonNullable<BookDetail["editions"]>[number]) =>
+    releaseHint ? Math.max(0, ...narratorsOf(e).map((n) => tokenCoverage(n, releaseHint))) : 0;
+  const best = [...editions].sort((a, b) => mentioned(b) - mentioned(a) || (b.users_count ?? 0) - (a.users_count ?? 0))[0];
+  const narrators = best ? Array.from(new Set(narratorsOf(best))) : [];
   const series = book.book_series?.find((s) => s.series?.name);
   const genres = (book.cached_tags?.Genre ?? [])
     .map((t) => t.tag?.trim())
@@ -204,5 +213,5 @@ export async function lookupBook(query: string, author?: string): Promise<BookMe
   if (ranked.length === 0) return undefined;
   const detail = await graphql<{ books?: BookDetail[] }>(DETAIL, { id: Number(ranked[0].id) });
   const book = detail.books?.[0];
-  return book ? toMetadata(book) : undefined;
+  return book ? toMetadata(book, query) : undefined;
 }

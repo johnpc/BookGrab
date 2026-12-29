@@ -102,15 +102,21 @@ export interface Chapter {
 
 const cleanChapterName = (fileName: string, bookTitle: string | undefined): string => {
   let s = fileName.replace(/\.[^.]+$/, "");
-  s = s.replace(/^[\s\-_.]*(\d{1,3})([\s\-_.]+|$)/, (_, n: string, sep: string) => (sep ? "" : n));
+  // Scene-style dotted names first, so "The.Great.Gatsby.03" splits like "The Great Gatsby 03".
+  if (!s.includes(" ")) s = s.replace(/\./g, " ");
+  s = s.replace(/_+/g, " ");
+  s = s.replace(/^[\s\-.]*(\d{1,3})([\s\-.]+|$)/, (_, n: string, sep: string) => (sep ? "" : n));
   if (bookTitle) {
     const t = bookTitle.toLowerCase();
     s = s
-      .split(/\s+-\s+|_/)
-      .filter((part) => part.trim() && !t.includes(part.trim().toLowerCase()))
+      .split(/\s+-\s+/)
+      .map((part) => part.trim())
+      .filter((part) => part && !t.includes(part.toLowerCase()) && !part.toLowerCase().includes(t))
       .join(" - ");
   }
-  s = s.replace(/[_.]+/g, " ").replace(/\s+/g, " ").trim();
+  s = s.replace(/\s+/g, " ").trim();
+  // "The Great Gatsby 03" → "03" once the title is gone.
+  if (bookTitle) s = s.replace(new RegExp(`^${bookTitle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*`, "i"), "").trim();
   return s;
 };
 
@@ -133,7 +139,9 @@ export function buildChapters(audio: readonly ProbedFile[], bookTitle?: string):
     const length = Math.max(0, Math.round(f.durationSeconds * 1000));
     const tagTitle = f.tags?.title?.trim();
     const fromTag = tagTitle && tagTitle.toLowerCase() !== (bookTitle ?? "").toLowerCase() ? tagTitle : "";
-    const name = fromTag || cleanChapterName(basename(f.path), bookTitle) || `Chapter ${i + 1}`;
+    let name = fromTag || cleanChapterName(basename(f.path), bookTitle) || `Chapter ${i + 1}`;
+    // Whatever was left is just the book's name again: number the chapter instead.
+    if (bookTitle && name.toLowerCase() === bookTitle.toLowerCase()) name = `Chapter ${i + 1}`;
     chapters.push({ start: cursor, end: cursor + length, title: /^\d+$/.test(name) ? `Chapter ${parseInt(name, 10)}` : name });
     cursor += length;
   });

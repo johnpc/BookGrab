@@ -95,6 +95,19 @@ describe("buildChapters", () => {
       { start: 1861700, end: 1871700, title: "Chapter 3" },
     ]);
   });
+  it("never names a chapter after the book itself", () => {
+    const chapters = buildChapters(
+      [
+        mp3("/job/The.Great.Gatsby.01.mp3", 10, { tags: { title: "The Great Gatsby" } }),
+        mp3("/job/The Great Gatsby - 02.mp3", 10),
+        mp3("/job/the_great_gatsby_03.mp3", 10),
+        mp3("/job/The Great Gatsby.mp3", 10, { tags: { title: "The Great Gatsby" } }),
+      ],
+      "The Great Gatsby",
+    );
+    expect(chapters.map((c) => c.title)).toEqual(["Chapter 1", "Chapter 2", "Chapter 3", "Chapter 4"]);
+  });
+
   it("keeps a single file's own chapters and makes none for a chapterless single file", () => {
     expect(
       buildChapters([{ path: "a.m4b", durationSeconds: 100, chapters: [{ start: 0, end: 40.5, title: "One" }, { start: 40.5, end: 100 }] }]),
