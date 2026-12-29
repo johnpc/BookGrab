@@ -1,4 +1,5 @@
 import { getHardcoverApiKey } from "./env";
+import { recordHardcoverLookup, timedFetch } from "./metrics";
 
 /**
  * Book metadata from Hardcover (https://hardcover.app) for tagging finished
@@ -114,7 +115,7 @@ export function rankHits(hits: SearchHit[], query: string, author?: string): Can
 async function graphql<T>(query: string, variables: Record<string, unknown>): Promise<T> {
   const key = getHardcoverApiKey();
   if (!key) throw new Error("HARDCOVER_API_KEY is not set");
-  const response = await fetch(process.env.HARDCOVER_URL ?? HARDCOVER_URL, {
+  const response = await timedFetch("hardcover", process.env.HARDCOVER_URL ?? HARDCOVER_URL, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -208,10 +209,19 @@ export const isHardcoverConfigured = (): boolean => Boolean(getHardcoverApiKey()
  */
 export async function lookupBook(query: string, author?: string): Promise<BookMetadata | undefined> {
   if (!isHardcoverConfigured()) return undefined;
-  const data = await graphql<{ search?: { results?: unknown } }>(SEARCH, { q: query });
-  const ranked = rankHits(parseHits(data.search?.results), query, author);
-  if (ranked.length === 0) return undefined;
-  const detail = await graphql<{ books?: BookDetail[] }>(DETAIL, { id: Number(ranked[0].id) });
-  const book = detail.books?.[0];
-  return book ? toMetadata(book, query) : undefined;
+  let meta: BookMetadata | undefined;
+  try {
+    const data = await graphql<{ search?: { results?: unknown } }>(SEARCH, { q: query });
+    const ranked = rankHits(parseHits(data.search?.results), query, author);
+    if (ranked.length > 0) {
+      const detail = await graphql<{ books?: BookDetail[] }>(DETAIL, { id: Number(ranked[0].id) });
+      const book = detail.books?.[0];
+      meta = book ? toMetadata(book, query) : undefined;
+    }
+  } catch (error) {
+    recordHardcoverLookup("error");
+    throw error;
+  }
+  recordHardcoverLookup(meta ? "matched" : "unmatched");
+  return meta;
 }

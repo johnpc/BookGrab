@@ -8,6 +8,7 @@ import { assembleM4b, hasFfmpeg } from "./m4b/assemble";
 import { safeName } from "./m4b/plan";
 import { parsePathMap, toLocalPath } from "./copy-completed";
 import { cleanReleaseName } from "./prowlarr-api";
+import { recordDownloadCompleted, setQueueDepth } from "./metrics";
 import type { BookCategory } from "@/types";
 
 /**
@@ -62,9 +63,10 @@ const queueFile = (): string =>
 const emptyQueue = (): DownloadQueue => ({ pending: [], finalized: 0, failed: 0, lastError: null, done: [] });
 
 async function readQueue(): Promise<DownloadQueue> {
+  let queue: DownloadQueue;
   try {
     const parsed = JSON.parse(await readFile(queueFile(), "utf-8")) as Partial<DownloadQueue>;
-    return {
+    queue = {
       pending: Array.isArray(parsed.pending) ? parsed.pending : [],
       finalized: parsed.finalized ?? 0,
       failed: parsed.failed ?? 0,
@@ -75,8 +77,10 @@ async function readQueue(): Promise<DownloadQueue> {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
       console.error("Download queue unreadable, starting empty:", error);
     }
-    return emptyQueue();
+    queue = emptyQueue();
   }
+  setQueueDepth("download", queue.pending.length);
+  return queue;
 }
 
 const shared = globalThis as { __bookgrabDownloadLock?: Promise<unknown>; __bookgrabDownloadBusy?: boolean };
@@ -90,6 +94,7 @@ function updateQueue(change: (queue: DownloadQueue) => void): Promise<void> {
     const tmp = `${file}.tmp`;
     await writeFile(tmp, JSON.stringify(queue));
     await rename(tmp, file);
+    setQueueDepth("download", queue.pending.length);
   };
   const next = (shared.__bookgrabDownloadLock ?? Promise.resolve()).catch(() => undefined).then(run);
   shared.__bookgrabDownloadLock = next;
@@ -249,6 +254,7 @@ export async function processDownloadQueue(): Promise<void> {
       try {
         await finishOne(item, status.storage);
         finished.add(item.nzoId);
+        recordDownloadCompleted("usenet", item.category);
         await deleteHistory(item.nzoId, false).catch((error) =>
           console.warn(`Downloads: could not remove ${item.nzoId} from SABnzbd history:`, (error as Error).message),
         );

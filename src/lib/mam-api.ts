@@ -2,6 +2,7 @@ import { getMamBaseUrl, getServerEnvVariables } from "./env";
 import { refreshMamSession, type KeepaliveResult } from "./mam-session";
 import { getMamToken } from "./mam-token";
 import { AppError } from "./api-error";
+import { timedFetch } from "./metrics";
 import type { Book, BookCategory, SearchResponse } from "@/types";
 
 // MAM language ids (tor[browse_lang]); English is 1. Accepts ids or common names/codes.
@@ -202,7 +203,7 @@ export async function searchBooks(options: SearchOptions): Promise<MamPage> {
   const url = `${baseUrl}/tor/js/loadSearchJSONbasic.php`;
 
   const fetchWithToken = (t: string) =>
-    fetch(url, {
+    timedFetch("mam", url, {
       method: "POST",
       headers: {
         "User-Agent": "BookGrab/1.0",

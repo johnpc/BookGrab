@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { getOptionalEnvVariable } from "./env";
 import { getTorrentProgress } from "./transmission-api";
+import { recordDownloadCompleted, setQueueDepth } from "./metrics";
 import type { BookCategory } from "@/types";
 
 /**
@@ -76,9 +77,10 @@ const queueFile = (): string =>
 const emptyQueue = (): CopyQueue => ({ pending: [], copied: 0, failed: 0 });
 
 async function readQueue(): Promise<CopyQueue> {
+  let queue: CopyQueue;
   try {
     const parsed = JSON.parse(await readFile(queueFile(), "utf-8")) as Partial<CopyQueue>;
-    return {
+    queue = {
       pending: Array.isArray(parsed.pending) ? parsed.pending : [],
       copied: parsed.copied ?? 0,
       failed: parsed.failed ?? 0,
@@ -87,8 +89,10 @@ async function readQueue(): Promise<CopyQueue> {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
       console.error("Copy queue unreadable, starting empty:", error);
     }
-    return emptyQueue();
+    queue = emptyQueue();
   }
+  setQueueDepth("copy", queue.pending.length);
+  return queue;
 }
 
 const shared = globalThis as { __bookgrabCopyLock?: Promise<unknown>; __bookgrabCopyBusy?: boolean };
@@ -103,6 +107,7 @@ function updateQueue(change: (queue: CopyQueue) => void): Promise<void> {
     const tmp = `${file}.tmp`;
     await writeFile(tmp, JSON.stringify(queue));
     await rename(tmp, file);
+    setQueueDepth("copy", queue.pending.length);
   };
   const next = (shared.__bookgrabCopyLock ?? Promise.resolve()).catch(() => undefined).then(run);
   shared.__bookgrabCopyLock = next;
@@ -172,6 +177,7 @@ export async function processCopyQueue(): Promise<void> {
       try {
         await copyOne(torrent.downloadDir, torrent.name, copyDir);
         copied.add(item.hash);
+        recordDownloadCompleted("mam", item.category);
         console.log(`Copy: copied "${torrent.name}" to ${copyDir}`);
       } catch (error) {
         const attempts = item.attempts + 1;

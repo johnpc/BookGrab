@@ -1,5 +1,6 @@
 import { getEnvVariable, getMamBaseUrl, getServerEnvVariables } from "./env";
 import { AppError } from "./api-error";
+import { timedFetch } from "./metrics";
 import type { BookCategory } from "@/types";
 
 export interface AddTorrentResult {
@@ -144,5 +145,6 @@ async function makeTransmissionRequest(
   };
   if (sessionId) headers["X-Transmission-Session-Id"] = sessionId;
 
-  return fetch(url, { method: "POST", headers, body, cache: "no-store" });
+  // 409 is Transmission's session-id handshake, not a failure, so it counts as ok.
+  return timedFetch("transmission", url, { method: "POST", headers, body, cache: "no-store" }, { treatAsOk: [409] });
 }

@@ -1,5 +1,6 @@
 import { getMamSeedboxUrl } from "./env";
 import { getMamToken, persistMamToken } from "./mam-token";
+import { recordMamSession, timedFetch } from "./metrics";
 
 export interface KeepaliveResult {
   success: boolean;
@@ -77,14 +78,21 @@ export const refreshMamSession = async (
     };
   }
 
-  const response = await fetch(getMamSeedboxUrl(), {
-    method: "GET",
-    headers: {
-      Cookie: `mam_id=${token}`,
-      "User-Agent": "BookGrab/1.0",
-    },
-    cache: "no-store",
-  });
+  let response: Response;
+  try {
+    response = await timedFetch("mam", getMamSeedboxUrl(), {
+      method: "GET",
+      headers: {
+        Cookie: `mam_id=${token}`,
+        "User-Agent": "BookGrab/1.0",
+      },
+      cache: "no-store",
+    });
+  } catch (error) {
+    // Unreachable MAM is a failed check of the server's session too.
+    if (!overrideToken) recordMamSession(false);
+    throw error;
+  }
 
   const text = await response.text();
   let parsed: SeedboxResponse = {};
@@ -108,6 +116,8 @@ export const refreshMamSession = async (
         success: result.success,
         message: result.message,
       };
+      // bookgrab_mam_session_ok flips to 0 on IP mismatch / invalid session and back to 1 on success.
+      recordMamSession(result.success);
     }
     return result;
   };

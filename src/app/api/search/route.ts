@@ -4,6 +4,7 @@ import { searchUsenet } from "@/lib/prowlarr-api";
 import { getProwlarrConfig } from "@/lib/env";
 import { getMamToken } from "@/lib/mam-token";
 import { AppError, errorResponse, toAppError } from "@/lib/api-error";
+import { recordSearch } from "@/lib/metrics";
 import { isSortKey } from "@/state/search";
 import type { BackendStatus, Book, BookCategory, SearchResponse } from "@/types";
 
@@ -88,6 +89,11 @@ export async function GET(request: NextRequest) {
     }
 
     // Every backend we asked failed: that is an error, not a degraded answer.
+    const everyBackendFailed = (!mam.ok && (!usenet.configured || !usenet.ok)) || (!usenet.ok && !mam.configured);
+    // Per-source outcome: a failure the user still got results around is "degraded".
+    if (mamConfigured) recordSearch("mam", mam.ok ? "ok" : everyBackendFailed ? "error" : "degraded");
+    if (usenetConfigured && start === 0) recordSearch("usenet", usenet.ok ? "ok" : everyBackendFailed ? "error" : "degraded");
+
     if (!mam.ok && (!usenet.configured || !usenet.ok)) {
       const primary = toAppError(mamResult.status === "rejected" ? mamResult.reason : undefined, "MAM_UPSTREAM");
       if (usenet.configured && !usenet.ok) {
